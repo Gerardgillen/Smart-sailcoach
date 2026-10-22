@@ -28,35 +28,47 @@ const char *MQTT_USER = "";
 const char *MQTT_PASSWORD = "";
 const char *MQTT_TOPIC = "nicla/01/orientation";
 
+// ── Data Layout from Nicla ──────────────────────────────────────
+// heading(4) | roll(4) | pitch(4) | seq(4) = 16 bytes
+
 // ── BLE UUIDs ───────────────────────────────────────────────────
 const char *SERVICE_UUID = "e905de3e-0000-44de-92c4-bb6e0bbb0212"; // Nicla Sense ME IMU Service
-const char *QUAT_UUID =
-    "917649a1-d98e-11e5-9eec-0222a5d5c51b"; // Nicla Sense ME Quat Service
+const char *ORIENT_UUID =
+    "917649a1-d98e-11e5-9eec-0222a5d5c51b"; // Nicla orientation characteristic
 
 // ── Global Objects ──────────────────────────────────────────────
 WiFiClient wifiClient;
 PubSubClient mqtt(wifiClient);
 NimBLEClient *bleClient = nullptr;
-NimBLERemoteCharacteristic *quatChar = nullptr;
+NimBLERemoteCharacteristic *orientChar = nullptr;
 NimBLEAddress targetAddress("00:00:00:00:00:00", BLE_ADDR_PUBLIC);
 bool targetFound = false;
 bool scanning = false;
-float latest[4] = {0, 0, 0, 1};
+float latestHeading = 0, latestRoll = 0, latestPitch = 0;
+uint32_t latestSeq = 0;
 volatile bool fresh = false;
 unsigned long lastWifiTry = 0, lastMqttTry = 0, lastBleTry = 0;
 
 // ── BLE Notification Callback ───────────────────────────────────
-void onQuaternion(NimBLERemoteCharacteristic *, uint8_t *data, size_t len,
-                  bool) {
+void onOrientation(NimBLERemoteCharacteristic *, uint8_t *data, size_t len,
+                   bool) {
   if (len != 16)
     return;
-  float q[4];
-  memcpy(q, data, 16);
-  for (int i = 0; i < 4; i++)
-    if (!isfinite(q[i]))
-      return;
-  memcpy(latest, q, 16);
+  float heading, roll, pitch;
+  uint32_t seq;
+  memcpy(&heading, data,      4);
+  memcpy(&roll,    data + 4,  4);
+  memcpy(&pitch,   data + 8,  4);
+  memcpy(&seq,     data + 12, 4);
+  if (!isfinite(heading) || !isfinite(roll) || !isfinite(pitch))
+    return;
+  noInterrupts();
+  latestHeading = heading;
+  latestRoll    = roll;
+  latestPitch   = pitch;
+  latestSeq     = seq;
   fresh = true;
+  interrupts();
 }
 
 // ── BLE Scan Callbacks ─────────────────────────────────────────
@@ -96,9 +108,9 @@ void connectBLE() {
     targetFound = false;
     return;
   }
-  quatChar = service->getCharacteristic(QUAT_UUID);
-  if (!quatChar || !quatChar->canNotify() ||
-      !quatChar->subscribe(true, onQuaternion)) {
+  orientChar = service->getCharacteristic(ORIENT_UUID);
+  if (!orientChar || !orientChar->canNotify() ||
+      !orientChar->subscribe(true, onOrientation)) {
     bleClient->disconnect();
     targetFound = false;
     return;
@@ -148,15 +160,19 @@ void loop() {
     startScan();
   }
   if (fresh) {
-    float q[4];
+    float heading, roll, pitch;
+    uint32_t seq;
     noInterrupts();
-    memcpy(q, latest, 16);
+    heading = latestHeading;
+    roll    = latestRoll;
+    pitch   = latestPitch;
+    seq     = latestSeq;
     fresh = false;
     interrupts();
-    char payload[160];
+    char payload[200];
     snprintf(payload, sizeof(payload),
-             "{\"x\":%.6f,\"y\":%.6f,\"z\":%.6f,\"w\":%.6f,\"ms\":%lu}", q[0],
-             q[1], q[2], q[3], millis());
+             "{\"heading\":%.2f,\"roll\":%.2f,\"pitch\":%.2f,\"seq\":%u,\"ms\":%lu}",
+             heading, roll, pitch, seq, millis());
     if (mqtt.connected())
       mqtt.publish(MQTT_TOPIC, payload);
   }
