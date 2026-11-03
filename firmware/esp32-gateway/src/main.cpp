@@ -1,180 +1,419 @@
+// ─────────────────────────────────────────────────────────────────
+//  ESP32 dual-Nicla BLE → MQTT gateway
+//
+//  NiclaMain (hull) ─┐
+//                    ├─ BLE ─► ESP32 ─ Wi-Fi/MQTT ─► Raspberry Pi (Node-RED)
+//  NiclaBoom (boom) ─┘
+//
+//  Both Niclas send a 20-byte packet:  qw | qx | qy | qz | seq
+//
+//  MQTT topics published:
+//    nicla/01/orientation  {"heading","roll","pitch","qw","qx","qy","qz","seq","ms"}
+//                          (heading/roll/pitch keep your existing UI working)
+//    nicla/01/boom         {"qw","qx","qy","qz","seq","ms"}
+//    nicla/01/status       link health, every 2 s (retained, with Last Will)
+//
+//  Libraries: NimBLE-Arduino 2.x, PubSubClient
+// ─────────────────────────────────────────────────────────────────
+#include <Arduino.h>
 #include <NimBLEDevice.h>
 #include <PubSubClient.h>
 #include <WiFi.h>
 #include <cmath>
 #include <cstring>
 
-// ── WiFi Credentials ─────────────────────────────────────────────
-// Production network (default)
-#define PROD_WIFI_SSID "SMART-PRD-ENG"
+// ── Wi-Fi credentials ────────────────────────────────────────────
+// Tip: move these into a git-ignored "secrets.h" before pushing to GitHub.
+#define PROD_WIFI_SSID     "SMART-PRD-ENG"
 #define PROD_WIFI_PASSWORD "REDACTED_WIFI_PASSWORD"
-
-// Test / home network – used when built with -DUSE_TEST_WIFI
-#define TEST_WIFI_SSID "Gillan"
+#define TEST_WIFI_SSID     "Gillan"
 #define TEST_WIFI_PASSWORD "REDACTED_WIFI_PASSWORD"
+#define HOTSPOT_SSID "Galaxy S22 DDDD"
+#define HOTSPOT_PASSWORD "REDACTED_WIFI_PASSWORD"
 
-#ifdef USE_TEST_WIFI
-const char *WIFI_SSID = TEST_WIFI_SSID;
-const char *WIFI_PASSWORD = TEST_WIFI_PASSWORD;
-#else
-const char *WIFI_SSID = PROD_WIFI_SSID;
-const char *WIFI_PASSWORD = PROD_WIFI_PASSWORD;
-#endif
+struct WifiCredential {
+  const char *ssid;
+  const char *password;
+};
 
-// ── MQTT Configuration ──────────────────────────────────────────
+const WifiCredential WIFI_NETWORKS[] = {
+  {PROD_WIFI_SSID, PROD_WIFI_PASSWORD},
+  {TEST_WIFI_SSID, TEST_WIFI_PASSWORD},
+  {HOTSPOT_SSID, HOTSPOT_PASSWORD},
+};
+const size_t WIFI_NETWORK_COUNT =
+    sizeof(WIFI_NETWORKS) / sizeof(WIFI_NETWORKS[0]);
+
+// ── MQTT ─────────────────────────────────────────────────────────
 const char *MQTT_HOST = "r00270461pi.local";
-const int MQTT_PORT = 1883;
+const int   MQTT_PORT = 1883;
 const char *MQTT_USER = "";
 const char *MQTT_PASSWORD = "";
-const char *MQTT_TOPIC = "nicla/01/orientation";
+const char *MQTT_CLIENT_ID    = "esp32-dual-nicla-gw";
+const char *TOPIC_ORIENT      = "nicla/01/orientation";
+const char *TOPIC_BOOM        = "nicla/01/boom";       // was "Boom Angle"
+const char *TOPIC_STATUS      = "nicla/01/status";
 
-// ── Data Layout from Nicla ──────────────────────────────────────
-// heading(4) | roll(4) | pitch(4) | seq(4) = 16 bytes
+// ── Timing ───────────────────────────────────────────────────────
+const uint32_t SCAN_TIME_MS       = 5000;  // one discovery scan
+const uint32_t CONNECT_TIMEOUT_MS = 5000;  // default is 30 s and blocks loop()
+const uint32_t RETRY_GAP_MS       = 2000;  // wait between connect attempts
+const uint32_t DATA_TIMEOUT_MS    = 3000;  // no notifications → force reconnect
+const uint32_t STATUS_MS          = 2000;
+const uint32_t PUBLISH_MIN_MS     = 100;   // max 10 Hz per topic to MQTT
 
-// ── BLE UUIDs ───────────────────────────────────────────────────
-const char *SERVICE_UUID = "e905de3e-0000-44de-92c4-bb6e0bbb0212"; // Nicla Sense ME IMU Service
-const char *ORIENT_UUID =
-    "917649a1-d98e-11e5-9eec-0222a5d5c51b"; // Nicla orientation characteristic
+// ── One struct per Nicla ─────────────────────────────────────────
+struct Peer {
+  const char *name;
+  NimBLEUUID svcUuid;
+  NimBLEUUID chrUuid;
+  NimBLEClient *client = nullptr;
+  NimBLEAddress addr;
+  bool found = false;        // seen in a scan, address known
+  bool subscribed = false;   // notifications enabled
+  uint32_t lastTryMs = 0;
+  uint32_t connectedAtMs = 0;
+  // latest sample (written in BLE task, read in loop → protected by mux)
+  portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+  float q[4] = {1, 0, 0, 0};
+  uint32_t seq = 0;
+  uint32_t lastRxMs = 0;
+  uint32_t rxCount = 0;      // packets received since last status
+  uint32_t badCount = 0;     // wrong-length / invalid packets
+  bool fresh = false;
+  uint32_t lastPubMs = 0;
+  int lastDisconnectReason = 0;
+  uint32_t disconnects = 0;
 
-// ── Global Objects ──────────────────────────────────────────────
+  Peer(const char *n, const char *s, const char *c)
+      : name(n), svcUuid(s), chrUuid(c) {}
+};
+
+Peer orient("NiclaMain", "e905de3e-0000-44de-92c4-bb6e0bbb0212",
+            "917649a1-d98e-11e5-9eec-0222a5d5c51b");
+Peer boom("NiclaBoom", "a7c1b3f0-1234-4abc-9def-1a2b3c4d5e6f",
+          "b8d2c4e1-5678-4bcd-aefc-6f7e8d9c0a1b");
+Peer *peers[] = {&orient, &boom};
+
 WiFiClient wifiClient;
 PubSubClient mqtt(wifiClient);
-NimBLEClient *bleClient = nullptr;
-NimBLERemoteCharacteristic *orientChar = nullptr;
-NimBLEAddress targetAddress("00:00:00:00:00:00", BLE_ADDR_PUBLIC);
-bool targetFound = false;
-bool scanning = false;
-float latestHeading = 0, latestRoll = 0, latestPitch = 0;
-uint32_t latestSeq = 0;
-volatile bool fresh = false;
-unsigned long lastWifiTry = 0, lastMqttTry = 0, lastBleTry = 0;
+uint32_t lastWifiTry = 0, lastMqttTry = 0, lastStatus = 0;
+uint32_t wifiAttemptStarted = 0;
+size_t wifiNetworkIndex = 0;
+bool wifiAttemptActive = false;
+bool wifiWasConnected = false;
+String wifiConnectedSsid;
 
-// ── BLE Notification Callback ───────────────────────────────────
-void onOrientation(NimBLERemoteCharacteristic *, uint8_t *data, size_t len,
-                   bool) {
-  if (len != 16)
-    return;
-  float heading, roll, pitch;
-  uint32_t seq;
-  memcpy(&heading, data,      4);
-  memcpy(&roll,    data + 4,  4);
-  memcpy(&pitch,   data + 8,  4);
-  memcpy(&seq,     data + 12, 4);
-  if (!isfinite(heading) || !isfinite(roll) || !isfinite(pitch))
-    return;
-  noInterrupts();
-  latestHeading = heading;
-  latestRoll    = roll;
-  latestPitch   = pitch;
-  latestSeq     = seq;
-  fresh = true;
-  interrupts();
+// ── Helpers ──────────────────────────────────────────────────────
+bool isConnected(Peer &p) { return p.client && p.client->isConnected(); }
+
+// Same ZYX maths as your original NiclaMain code, now done on the ESP32
+void quatToEuler(const float q[4], float &heading, float &roll, float &pitch) {
+  float w = q[0], x = q[1], y = q[2], z = q[3];
+  heading = atan2f(2.0f * (w * z + x * y), 1.0f - 2.0f * (y * y + z * z));
+  float sinp = 2.0f * (w * y - z * x);
+  pitch = (fabsf(sinp) >= 1.0f) ? copysignf(M_PI / 2.0f, sinp) : asinf(sinp);
+  roll = atan2f(2.0f * (w * x + y * z), 1.0f - 2.0f * (x * x + y * y));
+  heading *= 180.0f / M_PI;
+  roll *= 180.0f / M_PI;
+  pitch *= 180.0f / M_PI;
+  if (heading < 0.0f) heading += 360.0f;
 }
 
-// ── BLE Scan Callbacks ─────────────────────────────────────────
-class ScanCallbacks : public NimBLEScanCallbacks {
-  void onResult(const NimBLEAdvertisedDevice *device) override {
-    if (device->isAdvertisingService(NimBLEUUID(SERVICE_UUID))) {
-      targetAddress = device->getAddress();
-      targetFound = true;
-      NimBLEDevice::getScan()->stop();
+// ── Notification handling (runs in the NimBLE task) ─────────────
+void handlePacket(Peer &p, const uint8_t *data, size_t len) {
+  if (len != 20) { p.badCount++; return; }
+  float q[4];
+  uint32_t seq;
+  memcpy(q, data, 16);
+  memcpy(&seq, data + 16, 4);
+  for (int i = 0; i < 4; i++)
+    if (!std::isfinite(q[i])) { p.badCount++; return; }
+
+  portENTER_CRITICAL(&p.mux);
+  memcpy(p.q, q, 16);
+  p.seq = seq;
+  p.lastRxMs = millis();
+  p.rxCount++;
+  p.fresh = true;
+  portEXIT_CRITICAL(&p.mux);
+}
+
+// ── Client callbacks: now we SEE disconnects and why ────────────
+class ClientCB : public NimBLEClientCallbacks {
+ public:
+  explicit ClientCB(Peer &p) : peer(p) {}
+  void onConnect(NimBLEClient *c) override {
+    Serial.printf("[%s] link up (%s)\n", peer.name,
+                  c->getPeerAddress().toString().c_str());
+  }
+  void onConnectFail(NimBLEClient *, int reason) override {
+    Serial.printf("[%s] connect FAILED, reason=%d (%s)\n", peer.name, reason,
+                  NimBLEUtils::returnCodeToString(reason));
+  }
+  void onDisconnect(NimBLEClient *, int reason) override {
+    peer.subscribed = false;
+    peer.lastDisconnectReason = reason;
+    peer.disconnects++;
+    Serial.printf("[%s] DISCONNECTED, reason=%d (%s)\n", peer.name, reason,
+                  NimBLEUtils::returnCodeToString(reason));
+  }
+ private:
+  Peer &peer;
+};
+ClientCB orientCB(orient), boomCB(boom);
+
+// ── Scanning ─────────────────────────────────────────────────────
+class ScanCB : public NimBLEScanCallbacks {
+  void onResult(const NimBLEAdvertisedDevice *dev) override {
+    for (Peer *p : peers) {
+      if (!p->found && !isConnected(*p) &&
+          dev->isAdvertisingService(p->svcUuid)) {
+        p->addr = dev->getAddress();
+        p->found = true;
+        Serial.printf("[SCAN] found %s at %s, RSSI %d dBm\n", p->name,
+                      p->addr.toString().c_str(), dev->getRSSI());
+      }
+    }
+    // Stop as soon as nothing is left to look for → frees the radio
+    bool missing = false;
+    for (Peer *p : peers)
+      if (!p->found && !isConnected(*p)) missing = true;
+    if (!missing) NimBLEDevice::getScan()->stop();
+  }
+  void onScanEnd(const NimBLEScanResults &, int) override {}
+};
+ScanCB scanCB;
+
+// ── Connect + subscribe (only called while NOT scanning) ─────────
+bool connectPeer(Peer &p) {
+  p.lastTryMs = millis();
+  if (!p.client) {
+    p.client = NimBLEDevice::createClient();
+    p.client->setClientCallbacks(&p == &boom ? (NimBLEClientCallbacks *)&boomCB
+                                             : (NimBLEClientCallbacks *)&orientCB,
+                                 false);
+    p.client->setConnectTimeout(CONNECT_TIMEOUT_MS);
+    // interval 15–30 ms, latency 0, supervision timeout 4 s (units of 10 ms).
+    // A longer supervision timeout tolerates the radio being shared with Wi-Fi.
+    p.client->setConnectionParams(12, 24, 0, 400);
+  }
+
+  Serial.printf("[%s] connecting...\n", p.name);
+  if (!p.client->connect(p.addr)) {
+    p.found = false;            // re-scan: the address may have changed
+    return false;
+  }
+
+  NimBLERemoteService *svc = p.client->getService(p.svcUuid);
+  NimBLERemoteCharacteristic *chr = svc ? svc->getCharacteristic(p.chrUuid) : nullptr;
+  if (!chr || !chr->canNotify()) {
+    Serial.printf("[%s] service/characteristic missing – wrong firmware?\n", p.name);
+    p.client->disconnect();
+    p.found = false;
+    return false;
+  }
+
+  Peer *pp = &p;
+  bool ok = chr->subscribe(true, [pp](NimBLERemoteCharacteristic *, uint8_t *d,
+                                      size_t l, bool) { handlePacket(*pp, d, l); });
+  if (!ok) {
+    Serial.printf("[%s] subscribe failed\n", p.name);
+    p.client->disconnect();
+    return false;
+  }
+
+  p.subscribed = true;
+  p.connectedAtMs = millis();
+  p.lastRxMs = millis();       // start the data watchdog now
+  Serial.printf("[%s] connected + subscribed, MTU %u\n", p.name, p.client->getMTU());
+  return true;
+}
+
+// ── BLE manager: scan OR connect, never both at once ─────────────
+void manageBle() {
+  NimBLEScan *scan = NimBLEDevice::getScan();
+  uint32_t now = millis();
+
+  // Data watchdog: connected but silent → drop and reconnect
+  for (Peer *p : peers) {
+    if (isConnected(*p) && p->subscribed && now - p->lastRxMs > DATA_TIMEOUT_MS) {
+      Serial.printf("[%s] no data for %lu ms → reconnecting\n", p->name,
+                    (unsigned long)(now - p->lastRxMs));
+      p->client->disconnect();
     }
   }
-};
-ScanCallbacks scanCallbacks;
 
-void startScan() {
-  if (scanning || targetFound)
-    return;
-  NimBLEScan *scan = NimBLEDevice::getScan();
-  scan->setActiveScan(true);
-  scan->start(3000, false); // 3-second discovery scan
-  scanning = true;
+  if (scan->isScanning()) return;   // let the scan finish first
+
+  // Connect to any peer whose address we know
+  for (Peer *p : peers) {
+    if (!isConnected(*p) && p->found && now - p->lastTryMs > RETRY_GAP_MS) {
+      connectPeer(*p);
+      return;                       // one connection attempt per loop
+    }
+  }
+
+  // Still missing someone? scan for them
+  for (Peer *p : peers) {
+    if (!isConnected(*p) && !p->found) {
+      scan->start(SCAN_TIME_MS, false, true);
+      return;
+    }
+  }
 }
 
-void connectBLE() {
-  if (!targetFound || millis() - lastBleTry < 2000)
-    return;
-  lastBleTry = millis();
-  if (!bleClient)
-    bleClient = NimBLEDevice::createClient();
-  if (!bleClient->connect(targetAddress)) {
-    targetFound = false;
-    return;
-  }
-  NimBLERemoteService *service = bleClient->getService(SERVICE_UUID);
-  if (!service) {
-    bleClient->disconnect();
-    targetFound = false;
-    return;
-  }
-  orientChar = service->getCharacteristic(ORIENT_UUID);
-  if (!orientChar || !orientChar->canNotify() ||
-      !orientChar->subscribe(true, onOrientation)) {
-    bleClient->disconnect();
-    targetFound = false;
-    return;
-  }
-  Serial.println("Nicla connected and subscribed");
+// ── Wi-Fi / MQTT ─────────────────────────────────────────────────
+void startWifiAttempt() {
+  const WifiCredential &network = WIFI_NETWORKS[wifiNetworkIndex];
+  lastWifiTry = millis();
+  wifiAttemptStarted = lastWifiTry;
+  wifiAttemptActive = true;
+  Serial.printf("[WIFI] trying %s (%lu/%lu)\n", network.ssid,
+                (unsigned long)(wifiNetworkIndex + 1),
+                (unsigned long)WIFI_NETWORK_COUNT);
+  WiFi.disconnect();
+  WiFi.begin(network.ssid, network.password);
 }
 
-// ── Arduino Entry Points ────────────────────────────────────────
+void manageNetwork() {
+  uint32_t now = millis();
+  bool wifiConnected = WiFi.status() == WL_CONNECTED;
+  if (wifiConnected && !wifiWasConnected) {
+    wifiWasConnected = true;
+    wifiConnectedSsid = WiFi.SSID();
+    Serial.printf("[WIFI] connected to %s, RSSI %d dBm\n",
+                  wifiConnectedSsid.c_str(), WiFi.RSSI());
+  } else if (!wifiConnected && wifiWasConnected) {
+    Serial.printf("[WIFI] disconnected from %s\n",
+                  wifiConnectedSsid.c_str());
+    wifiConnectedSsid = "";
+    wifiWasConnected = false;
+  }
+
+  if (!wifiConnected) {
+    if (wifiAttemptActive &&
+        now - wifiAttemptStarted >= CONNECT_TIMEOUT_MS) {
+      Serial.printf("[WIFI] %s unavailable\n",
+                    WIFI_NETWORKS[wifiNetworkIndex].ssid);
+      wifiAttemptActive = false;
+      wifiNetworkIndex = (wifiNetworkIndex + 1) % WIFI_NETWORK_COUNT;
+    }
+    if (!wifiAttemptActive && now - lastWifiTry >= RETRY_GAP_MS) {
+      startWifiAttempt();
+    }
+    return;
+  }
+  if (wifiAttemptActive) {
+    wifiAttemptActive = false;
+  }
+  if (!mqtt.connected()) {
+    if (now - lastMqttTry > 5000) {
+      lastMqttTry = now;
+      // Last Will: dashboard can show "gateway offline"
+      if (mqtt.connect(MQTT_CLIENT_ID, MQTT_USER, MQTT_PASSWORD, TOPIC_STATUS, 1,
+                       true, "{\"online\":false}")) {
+        Serial.println("[MQTT] connected");
+      } else {
+        Serial.printf("[MQTT] connect failed, state=%d\n", mqtt.state());
+      }
+    }
+    return;
+  }
+  mqtt.loop();
+}
+
+// ── Publishing ───────────────────────────────────────────────────
+bool takeSample(Peer &p, float q[4], uint32_t &seq) {
+  if (!p.fresh || millis() - p.lastPubMs < PUBLISH_MIN_MS) return false;
+  portENTER_CRITICAL(&p.mux);
+  memcpy(q, p.q, 16);
+  seq = p.seq;
+  p.fresh = false;
+  portEXIT_CRITICAL(&p.mux);
+  p.lastPubMs = millis();
+  return true;
+}
+
+void publishData() {
+  if (!mqtt.connected()) return;
+  char payload[256];
+  float q[4];
+  uint32_t seq;
+
+  if (takeSample(orient, q, seq)) {
+    float heading, roll, pitch;
+    quatToEuler(q, heading, roll, pitch);
+    snprintf(payload, sizeof(payload),
+             "{\"heading\":%.2f,\"roll\":%.2f,\"pitch\":%.2f,"
+             "\"qw\":%.5f,\"qx\":%.5f,\"qy\":%.5f,\"qz\":%.5f,"
+             "\"seq\":%lu,\"ms\":%lu}",
+             heading, roll, pitch, q[0], q[1], q[2], q[3],
+             (unsigned long)seq, (unsigned long)millis());
+    mqtt.publish(TOPIC_ORIENT, payload);
+  }
+
+  if (takeSample(boom, q, seq)) {
+    snprintf(payload, sizeof(payload),
+             "{\"qw\":%.5f,\"qx\":%.5f,\"qy\":%.5f,\"qz\":%.5f,"
+             "\"seq\":%lu,\"ms\":%lu}",
+             q[0], q[1], q[2], q[3], (unsigned long)seq, (unsigned long)millis());
+    mqtt.publish(TOPIC_BOOM, payload);
+  }
+}
+
+void publishStatus() {
+  uint32_t now = millis();
+  if (now - lastStatus < STATUS_MS) return;
+  float secs = (now - lastStatus) / 1000.0f;
+  lastStatus = now;
+
+  char line[384];
+  int n = snprintf(line, sizeof(line), "{\"online\":true,\"wifi_rssi\":%d", WiFi.RSSI());
+  for (Peer *p : peers) {
+    bool c = isConnected(*p);
+    n += snprintf(line + n, sizeof(line) - n,
+                  ",\"%s\":{\"connected\":%s,\"hz\":%.1f,\"age_ms\":%lu,"
+                  "\"rssi\":%d,\"bad\":%lu,\"drops\":%lu,\"last_reason\":%d}",
+                  p->name, c ? "true" : "false", p->rxCount / secs,
+                  (unsigned long)(now - p->lastRxMs), c ? p->client->getRssi() : 0,
+                  (unsigned long)p->badCount, (unsigned long)p->disconnects,
+                  p->lastDisconnectReason);
+    Serial.printf("[STATUS] %s conn=%d hz=%.1f seq=%lu bad=%lu drops=%lu\n",
+                  p->name, c, p->rxCount / secs, (unsigned long)p->seq,
+                  (unsigned long)p->badCount, (unsigned long)p->disconnects);
+    p->rxCount = 0;
+  }
+  snprintf(line + n, sizeof(line) - n, "}");
+  if (mqtt.connected()) mqtt.publish(TOPIC_STATUS, line, true);
+}
+
+// ── Arduino entry points ─────────────────────────────────────────
 void setup() {
   Serial.begin(115200);
-
-  Serial.print("Connecting to WiFi: ");
-  Serial.println(WIFI_SSID);
-
   WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  // NOTE: do NOT call WiFi.setSleep(false) – Wi-Fi modem sleep is required
+  // when Wi-Fi and BLE share the ESP32 radio.
+  lastWifiTry = millis() - RETRY_GAP_MS;
+  startWifiAttempt();
+
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
-  mqtt.setBufferSize(256);
-  NimBLEDevice::init("ESP32-Nicla-Gateway");
-  NimBLEDevice::getScan()->setScanCallbacks(&scanCallbacks, false);
+  mqtt.setBufferSize(512);
+  mqtt.setSocketTimeout(3);     // don't block BLE handling for 15 s
+
+  NimBLEDevice::init("ESP32-Dual-Nicla-GW");
+  NimBLEDevice::setPower(9);    // max TX power (dBm) – helps on the water
+  NimBLEScan *scan = NimBLEDevice::getScan();
+  scan->setScanCallbacks(&scanCB, false);
+  scan->setActiveScan(true);    // ArduinoBLE puts the name in the scan response
+  scan->setInterval(100);
+  scan->setWindow(60);
 }
 
 void loop() {
-  if (WiFi.status() != WL_CONNECTED && millis() - lastWifiTry > 5000) {
-    lastWifiTry = millis();
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  }
-  if (WiFi.status() == WL_CONNECTED) {
-    if (!mqtt.connected() && millis() - lastMqttTry > 5000) {
-      lastMqttTry = millis();
-      if (mqtt.connect("esp32-nicla-gateway-01", MQTT_USER, MQTT_PASSWORD))
-        Serial.println("MQTT connected");
-      else
-        Serial.println("MQTT connection failed");
-    }
-    if (mqtt.connected())
-      mqtt.loop();
-  }
-  if (bleClient && bleClient->isConnected()) {
-    scanning = false;
-  } else if (targetFound) {
-    scanning = false;
-    connectBLE();
-  } else if (millis() - lastBleTry > 4000) {
-    lastBleTry = millis();
-    scanning = false;
-    startScan();
-  }
-  if (fresh) {
-    float heading, roll, pitch;
-    uint32_t seq;
-    noInterrupts();
-    heading = latestHeading;
-    roll    = latestRoll;
-    pitch   = latestPitch;
-    seq     = latestSeq;
-    fresh = false;
-    interrupts();
-    char payload[200];
-    snprintf(payload, sizeof(payload),
-             "{\"heading\":%.2f,\"roll\":%.2f,\"pitch\":%.2f,\"seq\":%u,\"ms\":%lu}",
-             heading, roll, pitch, seq, millis());
-    if (mqtt.connected())
-      mqtt.publish(MQTT_TOPIC, payload);
-  }
+  manageNetwork();
+  manageBle();
+  publishData();
+  publishStatus();
   delay(5);
 }
