@@ -1,0 +1,169 @@
+# NiclaBoom: Boat Boom Orientation Sensor
+
+Firmware for an Arduino Nicla Sense ME mounted on a boat boom. The Nicla
+uses the BHI260 sensor fusion output to produce a quaternion and publishes
+that quaternion over Bluetooth Low Energy (BLE) for an ESP32 gateway or
+Node-RED workflow.
+
+## Features
+
+- Uses the Nicla Sense ME rotation-vector sensor output.
+- Publishes a normalized quaternion at 10 Hz while a BLE central is connected.
+- Provides a readable and notifiable BLE characteristic.
+- Advertises again automatically after a central disconnects.
+- Uses the Nicla RGB LED for connection state:
+  - Blue: advertising
+  - Green: connected
+  - Red: BLE initialization error
+- Prints one diagnostic status line per second at 115200 baud.
+
+## Hardware
+
+- Arduino Nicla Sense ME
+- USB connection for programming and serial diagnostics
+- A BLE central, such as an ESP32 gateway, for receiving the quaternion
+
+Mount the Nicla consistently on the boom. The quaternion describes the
+orientation reported by the sensor-fusion library; the receiving application
+must apply any boom-to-boat coordinate-frame calibration it needs.
+
+## Build environment
+
+This is a PlatformIO project using:
+
+- Platform: `nordicnrf52`
+- Board: `nicla_sense_me`
+- Framework: Arduino
+- ArduinoBLE
+- Arduino_BHY2
+
+The dependency declarations are in `platformio.ini`. PlatformIO downloads
+the libraries automatically during the first build.
+
+## Build and upload
+
+From the project directory:
+
+```text
+pio run
+pio run --target upload
+pio device monitor --baud 115200
+```
+
+In VS Code, the same operations are available through the PlatformIO project
+environment named `nicla_sense_me`.
+
+The Nicla may need to be put into bootloader mode if upload does not start.
+Use the board's reset procedure, then retry the upload while the bootloader
+port is available.
+
+## BLE interface
+
+| Item | Value |
+| --- | --- |
+| Local/device name | `NiclaBoom` |
+| Service UUID | `a7c1b3f0-1234-4abc-9def-1a2b3c4d5e6f` |
+| Characteristic UUID | `b8d2c4e1-5678-4bcd-aefc-6f7e8d9c0a1b` |
+| Characteristic properties | Read, Notify |
+| Payload size | 20 bytes |
+| Publish rate | 10 Hz |
+
+The characteristic is initialized with twenty zero bytes before advertising.
+Useful data is sent only after the sensor fusion output has a valid norm and a
+BLE central is connected.
+
+### Payload format
+
+Each notification contains five values:
+
+```text
+bytes 0-3    qw  (IEEE-754 32-bit float)
+bytes 4-7    qx  (IEEE-754 32-bit float)
+bytes 8-11   qy  (IEEE-754 32-bit float)
+bytes 12-15  qz  (IEEE-754 32-bit float)
+bytes 16-19  seq (unsigned 32-bit sequence number)
+```
+
+The quaternion is normalized before transmission. `seq` starts at zero and
+increments once for each transmitted packet; it can be used to detect missed
+notifications. The firmware writes the native Arduino representation, which is
+little-endian on the Nicla Sense ME. Receivers on other platforms should
+decode the four floats and sequence number as little-endian values.
+
+The characteristic uses a fixed 20-byte value so the complete packet fits
+within the default BLE MTU payload.
+
+## Serial diagnostics
+
+Open the serial monitor at 115200 baud. A normal startup includes:
+
+```text
+NiclaBoom ready, advertising
+```
+
+Every second, the firmware prints a line similar to:
+
+```text
+[STATUS] connected=1 subscribed=1 sent/s=10 seq=42 q=..., ..., ..., ... acc=...
+```
+
+The fields report BLE connection state, notification subscription state,
+packets sent during the previous second, the current sequence number,
+quaternion values, and sensor-fusion accuracy.
+
+## Runtime flow
+
+1. Start the BHY2 sensor library in `NICLA_STANDALONE` mode.
+2. Start the rotation-vector fusion output at 50 Hz.
+3. Configure and advertise the custom BLE service.
+4. Poll BLE and update the BHY2 sensor data continuously.
+5. Normalize and notify the quaternion every 100 ms while connected.
+6. Resume advertising when the central disconnects.
+
+`NICLA_STANDALONE` is intentional. Without it, the BHY2 library can start its
+own BLE service and conflict with this project's custom BLE service.
+
+## Troubleshooting
+
+### No BLE device is visible
+
+- Confirm the RGB LED is blue.
+- Confirm the serial monitor reports `NiclaBoom ready, advertising`.
+- Restart the Nicla and rescan for the exact local name `NiclaBoom`.
+- Check that the central is using the service and characteristic UUIDs above.
+
+### The device connects but no data arrives
+
+- Subscribe to notifications on the characteristic; a connection alone does
+  not guarantee that the central is listening.
+- Confirm the characteristic is configured for a 20-byte value.
+- Check that `sent/s` is approximately 10 once the sensor fusion is ready.
+- Verify that the receiver decodes the payload as little-endian.
+
+### The sensor reports zeros or invalid values
+
+- Allow the sensor a few seconds to initialize and calibrate.
+- Keep the Nicla orientation stable during startup.
+- Check the `acc` value and the quaternion values in the serial output.
+- Rebuild and upload after confirming that `Arduino_BHY2` is installed by
+  PlatformIO.
+
+### BLE initialization fails
+
+The firmware prints `[BLE] BLE.begin() failed`, changes the LED to red, and
+stops. Power-cycle the board and retry. If the problem persists, check the
+board selection and USB power before investigating the BLE hardware.
+
+## Project layout
+
+```text
+.
+├── platformio.ini   PlatformIO environment and library dependencies
+├── readme.mb        Project documentation
+└── src/
+    └── main.cpp     Nicla sensor, BLE service, and runtime loop
+```
+
+## License
+
+No license is currently specified for this project.
