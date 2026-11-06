@@ -1,0 +1,15 @@
+services:
+  gps-sim:
+    build: .
+    container_name: gps-sim
+    restart: unless-stopped      # starts automatically when the Pi boots
+    network_mode: host           # so "localhost" reaches Mosquitto on the Pi
+    environment:
+      START_LAT: "53.2950"
+      START_LON: "-6.1300"
+      SPEED_KMH: "12"
+      HEADING_DEG: "0"           # 0 = only latitude increments (north)
+      RATE_HZ: "2"
+      MQTT_HOST: "localhost"
+      MQTT_PORT: "1883"
+      MQTT_TOPIC: "GPSSimData"
