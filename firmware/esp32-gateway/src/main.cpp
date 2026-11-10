@@ -5,12 +5,15 @@
 //                    ├─ BLE ─► ESP32 ─ Wi-Fi/MQTT ─► Raspberry Pi (Node-RED)
 //  NiclaBoom (boom) ─┘
 //
-//  Both Niclas send a 20-byte packet:  qw | qx | qy | qz | seq
+//  Both Niclas send a 20-byte packet v2:
+//    ver | acc | RV quat (4×int16) | GRV quat (4×int16) | seq(uint16)
+//    RV  = with compass (heading)   GRV = gyro only (boom angle)
 //
 //  MQTT topics published:
-//    nicla/01/orientation  {"heading","roll","pitch","qw","qx","qy","qz","seq","ms"}
+//    nicla/01/orientation  {"heading","roll","pitch","qw".."qz","gw".."gz","acc","seq","ms"}
 //                          (heading/roll/pitch keep your existing UI working)
-//    nicla/01/boom         {"qw","qx","qy","qz","seq","ms"}
+//    nicla/01/boom         {"qw".."qz","gw".."gz","acc","seq","ms"}
+//    q* = RV (compass) quaternion, g* = GRV (gyro-only) quaternion
 //    nicla/01/status       link health, every 2 s (retained, with Last Will)
 //
 //  Libraries: NimBLE-Arduino 2.x, PubSubClient
@@ -37,7 +40,7 @@ struct WifiCredential {
 };
 
 const WifiCredential WIFI_NETWORKS[] = {
-  {PROD_WIFI_SSID, PROD_WIFI_PASSWORD},
+  //{PROD_WIFI_SSID, PROD_WIFI_PASSWORD},
   {TEST_WIFI_SSID, TEST_WIFI_PASSWORD},
   {HOTSPOT_SSID, HOTSPOT_PASSWORD},
 };
@@ -60,7 +63,7 @@ const uint32_t CONNECT_TIMEOUT_MS = 5000;  // default is 30 s and blocks loop()
 const uint32_t RETRY_GAP_MS       = 2000;  // wait between connect attempts
 const uint32_t DATA_TIMEOUT_MS    = 3000;  // no notifications → force reconnect
 const uint32_t STATUS_MS          = 2000;
-const uint32_t PUBLISH_MIN_MS     = 100;   // max 10 Hz per topic to MQTT
+const uint32_t PUBLISH_MIN_MS     = 50;   // max 20 Hz per topic to MQTT
 
 // ── One struct per Nicla ─────────────────────────────────────────
 struct Peer {
@@ -75,7 +78,8 @@ struct Peer {
   uint32_t connectedAtMs = 0;
   // latest sample (written in BLE task, read in loop → protected by mux)
   portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
-  float q[4] = {1, 0, 0, 0};
+  float q[8] = {1, 0, 0, 0, 1, 0, 0, 0};  // [0..3] RV, [4..7] GRV
+  uint8_t acc = 0;                         // compass accuracy 0-3
   uint32_t seq = 0;
   uint32_t lastRxMs = 0;
   uint32_t rxCount = 0;      // packets received since last status
@@ -122,16 +126,25 @@ void quatToEuler(const float q[4], float &heading, float &roll, float &pitch) {
 
 // ── Notification handling (runs in the NimBLE task) ─────────────
 void handlePacket(Peer &p, const uint8_t *data, size_t len) {
-  if (len != 20) { p.badCount++; return; }
-  float q[4];
-  uint32_t seq;
-  memcpy(q, data, 16);
-  memcpy(&seq, data + 16, 4);
-  for (int i = 0; i < 4; i++)
-    if (!std::isfinite(q[i])) { p.badCount++; return; }
+  if (len != 20 || data[0] != 2) { p.badCount++; return; }   // must be packet v2
+  float q[8];
+  for (int i = 0; i < 8; i++) {
+    int16_t s;
+    memcpy(&s, data + 2 + 2 * i, 2);
+    q[i] = s / 16384.0f;
+  }
+  // both quaternions must have length ≈ 1, otherwise the packet is garbage
+  for (int k = 0; k < 2; k++) {
+    const float *v = q + 4 * k;
+    float n = v[0]*v[0] + v[1]*v[1] + v[2]*v[2] + v[3]*v[3];
+    if (n < 0.8f || n > 1.2f) { p.badCount++; return; }
+  }
+  uint16_t seq;
+  memcpy(&seq, data + 18, 2);
 
   portENTER_CRITICAL(&p.mux);
-  memcpy(p.q, q, 16);
+  memcpy(p.q, q, sizeof(q));
+  p.acc = data[1];
   p.seq = seq;
   p.lastRxMs = millis();
   p.rxCount++;
@@ -324,10 +337,11 @@ void manageNetwork() {
 }
 
 // ── Publishing ───────────────────────────────────────────────────
-bool takeSample(Peer &p, float q[4], uint32_t &seq) {
+bool takeSample(Peer &p, float q[8], uint8_t &acc, uint32_t &seq) {
   if (!p.fresh || millis() - p.lastPubMs < PUBLISH_MIN_MS) return false;
   portENTER_CRITICAL(&p.mux);
-  memcpy(q, p.q, 16);
+  memcpy(q, p.q, 8 * sizeof(float));
+  acc = p.acc;
   seq = p.seq;
   p.fresh = false;
   portEXIT_CRITICAL(&p.mux);
@@ -335,29 +349,38 @@ bool takeSample(Peer &p, float q[4], uint32_t &seq) {
   return true;
 }
 
+// writes ,"qw":..,"qx":..,"qy":..,"qz":..,"gw":..,"gx":..,"gy":..,"gz":..
+int writeQuats(char *dst, size_t size, const float q[8]) {
+  return snprintf(dst, size,
+                  "\"qw\":%.5f,\"qx\":%.5f,\"qy\":%.5f,\"qz\":%.5f,"
+                  "\"gw\":%.5f,\"gx\":%.5f,\"gy\":%.5f,\"gz\":%.5f",
+                  q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]);
+}
+
 void publishData() {
   if (!mqtt.connected()) return;
-  char payload[256];
-  float q[4];
+  char payload[384];
+  float q[8];
+  uint8_t acc;
   uint32_t seq;
 
-  if (takeSample(orient, q, seq)) {
+  if (takeSample(orient, q, acc, seq)) {
     float heading, roll, pitch;
-    quatToEuler(q, heading, roll, pitch);
-    snprintf(payload, sizeof(payload),
-             "{\"heading\":%.2f,\"roll\":%.2f,\"pitch\":%.2f,"
-             "\"qw\":%.5f,\"qx\":%.5f,\"qy\":%.5f,\"qz\":%.5f,"
-             "\"seq\":%lu,\"ms\":%lu}",
-             heading, roll, pitch, q[0], q[1], q[2], q[3],
-             (unsigned long)seq, (unsigned long)millis());
+    quatToEuler(q, heading, roll, pitch);    // RV part, for your old UI
+    int n = snprintf(payload, sizeof(payload),
+                     "{\"heading\":%.2f,\"roll\":%.2f,\"pitch\":%.2f,",
+                     heading, roll, pitch);
+    n += writeQuats(payload + n, sizeof(payload) - n, q);
+    snprintf(payload + n, sizeof(payload) - n, ",\"acc\":%u,\"seq\":%lu,\"ms\":%lu}",
+             acc, (unsigned long)seq, (unsigned long)millis());
     mqtt.publish(TOPIC_ORIENT, payload);
   }
 
-  if (takeSample(boom, q, seq)) {
-    snprintf(payload, sizeof(payload),
-             "{\"qw\":%.5f,\"qx\":%.5f,\"qy\":%.5f,\"qz\":%.5f,"
-             "\"seq\":%lu,\"ms\":%lu}",
-             q[0], q[1], q[2], q[3], (unsigned long)seq, (unsigned long)millis());
+  if (takeSample(boom, q, acc, seq)) {
+    int n = snprintf(payload, sizeof(payload), "{");
+    n += writeQuats(payload + n, sizeof(payload) - n, q);
+    snprintf(payload + n, sizeof(payload) - n, ",\"acc\":%u,\"seq\":%lu,\"ms\":%lu}",
+             acc, (unsigned long)seq, (unsigned long)millis());
     mqtt.publish(TOPIC_BOOM, payload);
   }
 }
