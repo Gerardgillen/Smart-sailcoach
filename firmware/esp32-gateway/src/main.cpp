@@ -24,6 +24,7 @@
 #include <WiFi.h>
 #include <cmath>
 #include <cstring>
+#include <TinyGPSPlus.h>
 
 // ── Wi-Fi credentials ────────────────────────────────────────────
 // Tip: move these into a git-ignored "secrets.h" before pushing to GitHub.
@@ -47,6 +48,16 @@ const WifiCredential WIFI_NETWORKS[] = {
 const size_t WIFI_NETWORK_COUNT =
     sizeof(WIFI_NETWORKS) / sizeof(WIFI_NETWORKS[0]);
 
+
+
+// ── GPS ─────────────────────────────────────────────────────
+const int RX_Pin = 16;
+const int TX_Pin = 17;
+TinyGPSPlus gpsModule;
+const int GPS_Baud_Rate = 9600;
+
+HardwareSerial gpsSerialPort(2);
+
 // ── MQTT ─────────────────────────────────────────────────────────
 const char *MQTT_HOST = "r00270461pi.local";
 const int   MQTT_PORT = 1883;
@@ -56,6 +67,7 @@ const char *MQTT_CLIENT_ID    = "esp32-dual-nicla-gw";
 const char *TOPIC_ORIENT      = "nicla/01/orientation";
 const char *TOPIC_BOOM        = "nicla/01/boom";       // was "Boom Angle"
 const char *TOPIC_STATUS      = "nicla/01/status";
+const char *TOPIC_GPS         = "GPS/01/loc";
 
 // ── Timing ───────────────────────────────────────────────────────
 const uint32_t SCAN_TIME_MS       = 5000;  // one discovery scan
@@ -64,6 +76,7 @@ const uint32_t RETRY_GAP_MS       = 2000;  // wait between connect attempts
 const uint32_t DATA_TIMEOUT_MS    = 3000;  // no notifications → force reconnect
 const uint32_t STATUS_MS          = 2000;
 const uint32_t PUBLISH_MIN_MS     = 50;   // max 20 Hz per topic to MQTT
+const uint32_t GPS_PUBLISH_MS     = 1000;
 
 // ── One struct per Nicla ─────────────────────────────────────────
 struct Peer {
@@ -102,6 +115,7 @@ Peer *peers[] = {&orient, &boom};
 WiFiClient wifiClient;
 PubSubClient mqtt(wifiClient);
 uint32_t lastWifiTry = 0, lastMqttTry = 0, lastStatus = 0;
+uint32_t lastGpsPublish = 0;
 uint32_t wifiAttemptStarted = 0;
 size_t wifiNetworkIndex = 0;
 bool wifiAttemptActive = false;
@@ -411,6 +425,46 @@ void publishStatus() {
   if (mqtt.connected()) mqtt.publish(TOPIC_STATUS, line, true);
 }
 
+
+void displayGPSData() {
+  while (gpsSerialPort.available() > 0) {
+    gpsModule.encode(gpsSerialPort.read());
+  }
+
+  uint32_t now = millis();
+  if (!mqtt.connected() || !gpsModule.location.isValid() ||
+      now - lastGpsPublish < GPS_PUBLISH_MS) {
+    return;
+  }
+
+  char payload[256];
+  int n = snprintf(
+      payload, sizeof(payload),
+      "{\"latitude\":%.6f,\"longitude\":%.6f,\"altitude_m\":%.2f,"
+      "\"date\":\"%04u-%02u-%02u\",\"time\":\"%02u:%02u:%02u.%02u\","
+      "\"satellites\":%lu,\"hdop\":%.2f}",
+      gpsModule.location.lat(), gpsModule.location.lng(),
+      gpsModule.altitude.isValid() ? gpsModule.altitude.meters() : 0.0,
+      gpsModule.date.isValid() ? gpsModule.date.year() : 0,
+      gpsModule.date.isValid() ? gpsModule.date.month() : 0,
+      gpsModule.date.isValid() ? gpsModule.date.day() : 0,
+      gpsModule.time.isValid() ? gpsModule.time.hour() : 0,
+      gpsModule.time.isValid() ? gpsModule.time.minute() : 0,
+      gpsModule.time.isValid() ? gpsModule.time.second() : 0,
+      gpsModule.time.isValid() ? gpsModule.time.centisecond() : 0,
+      gpsModule.satellites.isValid() ? gpsModule.satellites.value() : 0,
+      gpsModule.hdop.isValid() ? gpsModule.hdop.hdop() : 0.0);
+
+  if (n <= 0 || static_cast<size_t>(n) >= sizeof(payload)) {
+    return;
+  }
+
+  lastGpsPublish = now;
+  if (!mqtt.publish(TOPIC_GPS, payload)) {
+    Serial.println("[MQTT] GPS publish failed");
+  }
+}
+
 // ── Arduino entry points ─────────────────────────────────────────
 void setup() {
   Serial.begin(115200);
@@ -431,11 +485,16 @@ void setup() {
   scan->setActiveScan(true);    // ArduinoBLE puts the name in the scan response
   scan->setInterval(100);
   scan->setWindow(60);
+
+  // Start the GPS serial port
+  gpsSerialPort.begin(GPS_Baud_Rate, SERIAL_8N1, RX_Pin, TX_Pin);
+
 }
 
 void loop() {
   manageNetwork();
   manageBle();
+  displayGPSData();
   publishData();
   publishStatus();
   delay(5);
