@@ -1,6 +1,6 @@
 # Boat Display: Raspberry Pi Touch Display v1 (portrait, 480 × 800)
 
-A live race screen for the dinghy. It shows the race timer, heading, wind direction, wind angle, point of sail, speed, average speed, max speed and heel. Data comes from Node-RED over a WebSocket. The race can be started and stopped from the touchscreen or by the instructor on shore.
+A live race screen for the dinghy. It shows the race timer, heading, wind direction, wind angle, speed, average speed and max speed. Data comes from Node-RED over a WebSocket. The race can be started and stopped from the touchscreen or by the instructor on shore.
 
 ```
 ESP32 ──MQTT──► Node-RED ("Boat Display" tab) ──WebSocket /ws/boat──► Chromium kiosk ► 7" screen

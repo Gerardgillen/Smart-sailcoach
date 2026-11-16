@@ -40,10 +40,9 @@
     btnStart: $("btnStart"), btnStop: $("btnStop"), btnReset: $("btnReset"),
     card: $("card"), windGroup: $("windGroup"), noGo: $("noGo"),
     headingVal: $("headingVal"), windDir: $("windDir"), windAngle: $("windAngle"),
-    windTack: $("windTack"), pointOfSail: $("pointOfSail"),
+    windTack: $("windTack"),
     speedVal: $("speedVal"), avgVal: $("avgVal"), maxVal: $("maxVal"),
-    heelVal: $("heelVal"), heelSide: $("heelSide"),
-    tileSpeed: $("tileSpeed"), tileHeel: $("tileHeel"),
+    tileSpeed: $("tileSpeed"),
     banner: $("banner"), sheet: $("sheet"),
     btnSettings: $("btnSettings"), btnTheme: $("btnTheme"), btnDemo: $("btnDemo"),
     btnReload: $("btnReload"), btnClose: $("btnClose"),
@@ -130,16 +129,6 @@
   var clockOffset = 0;      // Node-RED clock minus this screen's clock
   var connected = false;
 
-  function pointOfSail(awa) {
-    var a = Math.abs(awa);
-    if (a < CFG.noGoHalfAngle) return { text: "IN IRONS", alert: true };
-    if (a < 50) return { text: "CLOSE-HAULED" };
-    if (a < 75) return { text: "CLOSE REACH" };
-    if (a < 110) return { text: "BEAM REACH" };
-    if (a < 150) return { text: "BROAD REACH" };
-    return { text: "RUNNING" };
-  }
-
   function setPill(node, ok) { node.classList.toggle("ok", !!ok); }
   function setStale(nodes, age) {
     var stale = !isNum(age) || age > CFG.staleAfter;
@@ -164,26 +153,16 @@
       el.windGroup.classList.remove("off");
       el.windAngle.textContent = Math.round(Math.abs(awa)) + "°";
       el.windTack.textContent = Math.abs(awa) < 1 || Math.abs(awa) > 179 ? "" : (awa > 0 ? "STBD TACK" : "PORT TACK");
-      var p = pointOfSail(awa);
-      el.pointOfSail.textContent = p.text;
-      el.pointOfSail.classList.toggle("alert", !!p.alert);
     } else {
       el.windGroup.classList.add("off");
       el.windAngle.textContent = "---°";
       el.windTack.textContent = "";
-      el.pointOfSail.textContent = "--";
-      el.pointOfSail.classList.remove("alert");
     }
-    setStale([el.windDir, el.windAngle, el.pointOfSail, el.windGroup], st.windAge);
+    setStale([el.windDir, el.windAngle, el.windGroup], st.windAge);
 
-    // Speed + heel
+    // Speed
     el.speedVal.textContent = fmtKn(f.sog);
     setStale([el.tileSpeed], st.speedAge);
-    if (isNum(f.heel)) {
-      el.heelVal.textContent = Math.round(Math.abs(f.heel));
-      el.heelSide.textContent = Math.abs(f.heel) < 1 ? "" : (f.heel > 0 ? "STBD" : "PORT");
-    } else { el.heelVal.textContent = "--"; el.heelSide.textContent = ""; }
-    setStale([el.tileHeel], st.headingAge);
 
     // Race stats
     var r = f.race || {};
