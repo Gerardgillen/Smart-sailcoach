@@ -1,0 +1,196 @@
+/* Fonts are stored locally so the display works with no internet on the water */
+@font-face { font-family: "Barlow SC"; src: url("fonts/barlow-sc-500.woff2") format("woff2"); font-weight: 500; }
+@font-face { font-family: "Barlow SC"; src: url("fonts/barlow-sc-600.woff2") format("woff2"); font-weight: 600; }
+@font-face { font-family: "Barlow SC"; src: url("fonts/barlow-sc-700.woff2") format("woff2"); font-weight: 700; }
+
+/* ---------- Themes ---------- */
+body[data-theme="night"] {
+  --bg: #05090c;
+  --surface: #0e161b;
+  --surface-2: #18252c;
+  --line: #22313a;
+  --text: #f4f7f8;
+  --muted: #8fa3ae;
+  --accent: #46d3e3;
+  --wind: #ffb627;
+  --wind-zone: rgba(255, 182, 39, 0.16);
+  --go: #2fd57c;
+  --stop: #ff5b4f;
+  --warn: #ffb627;
+  --btn-text: #05090c;
+}
+body[data-theme="day"] {
+  --bg: #ffffff;
+  --surface: #eef1f2;
+  --surface-2: #e2e7e9;
+  --line: #b8c3c8;
+  --text: #000000;
+  --muted: #3b4a52;
+  --accent: #006b7d;
+  --wind: #b24f00;
+  --wind-zone: rgba(178, 79, 0, 0.14);
+  --go: #08773a;
+  --stop: #c0241a;
+  --warn: #9a5a00;
+  --btn-text: #ffffff;
+}
+
+/* The layout is designed for 480 x 800 (Pi Touch Display v1 in portrait).
+   1rem = 16px on that screen; on other screens everything scales together. */
+html { font-size: min(calc(100vw / 30), calc(100vh / 50)); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: var(--bg); color: var(--text); overflow: hidden; }
+body {
+  font-family: "Barlow SC", "DejaVu Sans Condensed", "Liberation Sans Narrow", Arial, sans-serif;
+  font-weight: 600;
+  -webkit-user-select: none; user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  cursor: none;
+}
+button { font: inherit; color: inherit; background: none; border: 0; cursor: none; }
+.num { font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
+.label { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.12em; color: var(--muted); }
+
+#app {
+  width: 30rem; height: 50rem; margin: 0 auto;
+  display: grid;
+  grid-template-rows: 2.4rem auto 1fr auto;
+  gap: 0.5rem;
+  padding: 0 0.5rem 0.5rem;
+}
+
+/* ---------- Status bar ---------- */
+.status {
+  display: flex; align-items: center; gap: 0.5rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.85rem; letter-spacing: 0.06em;
+}
+.boat-name { font-weight: 700; color: var(--text); white-space: nowrap; }
+.pills { display: flex; gap: 0.35rem; margin-left: auto; }
+.pill {
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  padding: 0.1rem 0.4rem; border-radius: 0.3rem;
+  font-size: 0.72rem; font-weight: 700; color: var(--muted);
+  border: 1px solid var(--line);
+}
+.pill i { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--stop); }
+.pill.ok i { background: var(--go); }
+.pill.ok { color: var(--text); }
+.clock { font-variant-numeric: tabular-nums; font-weight: 700; min-width: 2.8rem; text-align: right; }
+.icon-btn { width: 2.2rem; height: 2.2rem; display: grid; place-items: center; color: var(--muted); }
+
+/* ---------- Race ---------- */
+.race {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 0.6rem;
+  padding: 0.5rem 0.7rem 0.6rem;
+  display: grid; gap: 0.15rem;
+}
+.race-head { display: flex; justify-content: space-between; align-items: center; }
+.race-state {
+  font-size: 0.85rem; font-weight: 700; letter-spacing: 0.14em;
+  padding: 0.12rem 0.5rem; border-radius: 0.3rem;
+  background: var(--surface-2); color: var(--muted);
+}
+.race-source { font-size: 0.8rem; color: var(--muted); letter-spacing: 0.08em; }
+.race-timer {
+  font-size: 5.8rem; line-height: 0.95; font-weight: 700; text-align: center;
+  color: var(--text);
+}
+.race-sub { text-align: center; font-size: 0.95rem; color: var(--muted); letter-spacing: 0.06em; }
+.race-sub b { color: var(--text); font-weight: 700; font-size: 1.1rem; }
+
+.race[data-state="racing"] .race-state { background: var(--go); color: var(--btn-text); }
+.race[data-state="countdown"] .race-state { background: var(--warn); color: var(--btn-text); }
+.race[data-state="countdown"] .race-timer { color: var(--warn); }
+.race[data-state="finished"] .race-state { background: var(--accent); color: var(--btn-text); }
+
+.race-buttons { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 0.5rem; margin-top: 0.35rem; }
+.btn {
+  position: relative; overflow: hidden;
+  height: 3.4rem; border-radius: 0.5rem;
+  font-size: 1.15rem; font-weight: 700; letter-spacing: 0.08em;
+  border: 2px solid var(--line); background: var(--surface-2); color: var(--text);
+}
+.btn:disabled { opacity: 0.35; }
+.btn-start { background: var(--go); border-color: var(--go); color: var(--btn-text); font-size: 1.4rem; }
+.btn-stop { border-color: var(--stop); color: var(--stop); }
+.btn-reset { color: var(--muted); }
+.btn:active:not(:disabled) { transform: scale(0.97); }
+.hold .fill {
+  position: absolute; inset: 0; transform-origin: left center; transform: scaleX(0);
+  background: currentColor; opacity: 0.28;
+}
+.hold .lbl { position: relative; font-size: 0.95rem; }
+.hold.holding .fill { transition: transform var(--hold-ms, 1000ms) linear; transform: scaleX(1); }
+
+/* ---------- Compass ---------- */
+.compass-wrap { display: grid; grid-template-columns: 1fr 9.6rem; gap: 0.5rem; min-height: 0; }
+.compass-box { position: relative; min-height: 0; min-width: 0; display: grid; place-items: center; }
+#compass { width: 100%; max-height: 100%; aspect-ratio: 1; display: block; }
+.c-face { fill: var(--surface); stroke: var(--line); stroke-width: 2; }
+.c-tick { stroke: var(--muted); stroke-width: 1.5; }
+.c-tick.major { stroke: var(--text); stroke-width: 2.5; }
+.c-num { fill: var(--muted); font-size: 15px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+.c-card-n { fill: var(--stop); font-size: 22px; }
+.c-cardinal { fill: var(--text); font-size: 20px; }
+.c-lubber { fill: var(--accent); }
+.c-boat { fill: none; stroke: var(--line); stroke-width: 2; }
+.c-wind { fill: var(--wind); }
+.c-nogo { fill: var(--wind-zone); }
+#card, .wind-group { transform-origin: 150px 150px; transition: transform 0.45s ease-out; }
+.wind-group.off { opacity: 0; }
+
+.heading-readout {
+  position: absolute; inset: 0; display: grid; place-content: center; text-align: center;
+  pointer-events: none;
+}
+.heading-readout .label { color: var(--accent); }
+.heading-val { font-size: 3.6rem; line-height: 1; font-weight: 700; }
+
+.wind-row { display: grid; grid-template-rows: 1fr 1fr 1fr; gap: 0.5rem; }
+.wind-cell {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 0.5rem;
+  padding: 0.35rem 0.6rem; display: grid; align-content: space-between;
+}
+.wind-cell .label { font-size: 0.75rem; }
+.wind-val { font-size: 2.3rem; line-height: 1; font-weight: 700; color: var(--wind); text-align: right; }
+.wind-cell .tack { font-size: 0.8rem; color: var(--muted); letter-spacing: 0.1em; text-align: right; min-height: 1em; }
+.pos { font-size: 1.3rem; line-height: 1.1; font-weight: 700; text-align: right; }
+.pos.alert { color: var(--stop); }
+
+/* ---------- Tiles ---------- */
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.tile {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 0.6rem;
+  padding: 0.35rem 0.6rem 0.2rem; display: grid; height: 5.9rem; align-content: space-between;
+}
+.tile .value { display: flex; align-items: baseline; gap: 0.3rem; justify-content: flex-end; }
+.tile b { font-size: 3.8rem; line-height: 1; font-weight: 700; }
+.tile small { font-size: 1.1rem; color: var(--muted); font-weight: 700; }
+.tile em { font-style: normal; font-size: 0.9rem; color: var(--muted); letter-spacing: 0.08em; margin-left: 0.2rem; }
+.tile-primary { border-color: var(--accent); }
+.tile-primary b { color: var(--accent); }
+
+/* Whole screen dims if Node-RED stops sending */
+body.nolink #app { opacity: 0.45; }
+
+/* Values older than the stale limit are dimmed */
+.stale { opacity: 0.35; }
+
+/* ---------- Banner + settings ---------- */
+.banner {
+  position: fixed; left: 50%; top: 2.7rem; transform: translateX(-50%);
+  background: var(--stop); color: #fff; font-size: 0.9rem; letter-spacing: 0.08em;
+  padding: 0.35rem 0.8rem; border-radius: 0.4rem; white-space: nowrap;
+}
+.sheet { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: grid; place-items: center; }
+.sheet[hidden], .banner[hidden] { display: none; }
+.sheet-card {
+  width: 24rem; background: var(--bg); border: 1px solid var(--line); border-radius: 0.8rem;
+  padding: 1.1rem; display: grid; gap: 0.6rem;
+}
+.sheet-card h2 { font-size: 1.3rem; letter-spacing: 0.04em; }
+.sheet-btn { width: 100%; }
+.sheet-info { font-size: 0.9rem; color: var(--muted); word-break: break-all; }
+.sheet-close { background: var(--accent); border-color: var(--accent); color: var(--btn-text); }

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Boat Display</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-theme="night">
+  <main id="app" aria-label="Boat display">
+
+    <!-- Top status bar -->
+    <header class="status">
+      <span class="boat-name" id="boatName">SAILCOACH</span>
+      <span class="pills">
+        <span class="pill" id="pillLink"><i></i>LINK</span>
+        <span class="pill" id="pillGps"><i></i>GPS</span>
+        <span class="pill" id="pillWind"><i></i>WIND</span>
+      </span>
+      <span class="clock" id="clock">--:--</span>
+      <button class="icon-btn" id="btnSettings" aria-label="Settings">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.4-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.7a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.4L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.4 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.7h4l.4-2.7a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.4zM13 15.5A3.5 3.5 0 1 1 13 8.5a3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+      </button>
+    </header>
+
+    <!-- Race timer -->
+    <section class="race" id="race" data-state="idle" aria-label="Race timer">
+      <div class="race-head">
+        <span class="race-state" id="raceState">READY</span>
+        <span class="race-source" id="raceSource"></span>
+      </div>
+      <div class="race-timer num" id="raceTimer">00:00</div>
+      <div class="race-sub">
+        <span>DIST <b class="num" id="raceDist">0.00</b> nm</span>
+      </div>
+      <div class="race-buttons">
+        <button class="btn btn-start" id="btnStart" disabled>START</button>
+        <button class="btn btn-stop hold" id="btnStop" disabled><span class="fill"></span><span class="lbl">HOLD STOP</span></button>
+        <button class="btn btn-reset hold" id="btnReset" disabled><span class="fill"></span><span class="lbl">HOLD RESET</span></button>
+      </div>
+    </section>
+
+    <!-- Compass with wind -->
+    <section class="compass-wrap" aria-label="Heading and wind">
+      <div class="compass-box">
+        <svg id="compass" viewBox="0 0 300 300" aria-hidden="true">
+          <defs>
+            <clipPath id="ringClip"><circle cx="150" cy="150" r="146"/></clipPath>
+          </defs>
+          <circle class="c-face" cx="150" cy="150" r="146"/>
+          <!-- no-go zone and wind arrow are relative to the bow (heading-up) -->
+          <g id="windGroup" class="wind-group off">
+            <path id="noGo" class="c-nogo"/>
+            <path class="c-wind" d="M150 34 L163 3 L150 10 L137 3 Z"/>
+          </g>
+          <!-- rotating compass card -->
+          <g id="card"></g>
+          <!-- fixed lubber line + boat outline -->
+          <path class="c-lubber" d="M150 2 L160 18 L140 18 Z"/>
+          <path class="c-boat" d="M150 78 C168 104 176 140 172 196 L172 214 L128 214 L128 196 C124 140 132 104 150 78 Z"/>
+        </svg>
+        <div class="heading-readout">
+          <span class="label">HDG</span>
+          <span class="num heading-val" id="headingVal">---</span>
+        </div>
+      </div>
+      <div class="wind-row">
+        <div class="wind-cell">
+          <span class="label">WIND DIR</span>
+          <span class="num wind-val" id="windDir">---°</span>
+        </div>
+        <div class="wind-cell">
+          <span class="label">WIND ANGLE</span>
+          <span class="num wind-val" id="windAngle">---°</span>
+          <span class="tack" id="windTack"></span>
+        </div>
+        <div class="wind-cell">
+          <span class="label">POINT OF SAIL</span>
+          <span class="pos" id="pointOfSail">--</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Number tiles -->
+    <section class="tiles" aria-label="Speed and heel">
+      <div class="tile tile-primary" id="tileSpeed">
+        <span class="label">SPEED</span>
+        <span class="value"><b class="num" id="speedVal">-.-</b><small>kn</small></span>
+      </div>
+      <div class="tile" id="tileAvg">
+        <span class="label">AVG SPEED</span>
+        <span class="value"><b class="num" id="avgVal">-.-</b><small>kn</small></span>
+      </div>
+      <div class="tile" id="tileMax">
+        <span class="label">MAX SPEED</span>
+        <span class="value"><b class="num" id="maxVal">-.-</b><small>kn</small></span>
+      </div>
+      <div class="tile" id="tileHeel">
+        <span class="label">HEEL</span>
+        <span class="value"><b class="num" id="heelVal">--</b><small>°</small><em id="heelSide"></em></span>
+      </div>
+    </section>
+  </main>
+
+  <!-- Connection lost banner -->
+  <div class="banner" id="banner" hidden>NO DATA FROM NODE-RED - RECONNECTING</div>
+
+  <!-- Settings sheet -->
+  <div class="sheet" id="sheet" hidden>
+    <div class="sheet-card">
+      <h2>Display settings</h2>
+      <button class="btn sheet-btn" id="btnTheme">Switch to day mode</button>
+      <button class="btn sheet-btn" id="btnDemo">Turn demo data on</button>
+      <button class="btn sheet-btn" id="btnReload">Reload display</button>
+      <p class="sheet-info">Node-RED: <span id="wsInfo">-</span></p>
+      <p class="sheet-info">Last update: <span id="lastInfo">-</span></p>
+      <button class="btn sheet-btn sheet-close" id="btnClose">Close</button>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
