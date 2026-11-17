@@ -13,8 +13,7 @@ the source under `src/`.
 - Scans for and connects to both Nicla BLE peers:
   - `NiclaMain` for hull orientation data.
   - `NiclaBoom` for boom orientation data.
-- Subscribes to BLE notifications and accepts packet version 2 packets that
-  are exactly 20 bytes long.
+- Subscribes to BLE notifications and accepts 20-byte packet versions 2 and 3.
 - Validates both quaternions in each packet before accepting the sample.
 - Converts the `NiclaMain` compass quaternion to heading, roll, and pitch.
 - Connects to one of the Wi-Fi networks configured in `src/main.cpp`, trying
@@ -48,7 +47,7 @@ configured in `src/main.cpp`:
 
 ## BLE packet format
 
-Each notification must contain a version 2 packet with this layout:
+Orientation notifications use a version 2 packet with this layout:
 
 | Offset | Size | Field |
 | ---: | ---: | --- |
@@ -61,6 +60,20 @@ The eight quaternion values are scaled by `16384`. The first four values are
 the RV quaternion (with compass heading); the next four values are the GRV
 quaternion (gyro-only). Both quaternions must have a squared length between
 `0.8` and `1.2`.
+
+NiclaMain alternates orientation packets with acceleration version 3 packets:
+
+| Offset | Size | Field |
+| ---: | ---: | --- |
+| 0 | 1 byte | Packet version (`3`) |
+| 1 | 1 byte | Reserved (`0`) |
+| 2 | 6 bytes | X, Y, Z acceleration as little-endian `int16` in mg |
+| 8 | 10 bytes | Reserved (`0`) |
+| 18 | 2 bytes | Sequence number: little-endian `uint16` |
+
+When the optional Nicla disconnect test is enabled, it sends one version 4
+packet immediately before disconnecting. The ESP32 recognizes this packet and
+logs the deliberate test disconnect instead of counting it as malformed data.
 
 ## Configuration
 
@@ -84,6 +97,7 @@ password values.
 | --- | --- | --- |
 | `nicla/01/orientation` | No | `NiclaMain` orientation |
 | `nicla/01/boom` | No | `NiclaBoom` orientation |
+| `nicla/01/acceleration` | No | `NiclaMain` acceleration |
 | `nicla/01/status` | Yes | Gateway and BLE link health |
 | `GPS/01/loc` | No | Valid GPS location data |
 
@@ -131,6 +145,24 @@ quaternions:
 
 Orientation and boom messages are rate-limited to a maximum of 20 messages per
 second per peer.
+
+### Acceleration
+
+`nicla/01/acceleration` publishes raw accelerometer values in mg and converted
+values in g:
+
+```json
+{
+  "ax": 0,
+  "ay": 0,
+  "az": 1000,
+  "ax_g": 0.0,
+  "ay_g": 0.0,
+  "az_g": 1.0,
+  "seq": 43,
+  "ms": 123456
+}
+```
 
 ### Status
 

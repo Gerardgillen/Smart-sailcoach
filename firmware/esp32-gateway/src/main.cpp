@@ -5,14 +5,18 @@
 //                    ├─ BLE ─► ESP32 ─ Wi-Fi/MQTT ─► Raspberry Pi (Node-RED)
 //  NiclaBoom (boom) ─┘
 //
-//  Both Niclas send a 20-byte packet v2:
+//  Both Niclas send 20-byte packets:
 //    ver | acc | RV quat (4×int16) | GRV quat (4×int16) | seq(uint16)
 //    RV  = with compass (heading)   GRV = gyro only (boom angle)
+//  NiclaMain also alternates packet v3:
+//    ver | reserved | accel x,y,z (3×int16) | reserved | seq(uint16)
+//  The Nicla disconnect test sends packet v4 immediately before disconnecting.
 //
 //  MQTT topics published:
 //    nicla/01/orientation  {"heading","roll","pitch","qw".."qz","gw".."gz","acc","seq","ms"}
 //                          (heading/roll/pitch keep your existing UI working)
 //    nicla/01/boom         {"qw".."qz","gw".."gz","acc","seq","ms"}
+//    nicla/01/acceleration {"ax","ay","az","ax_g","ay_g","az_g","seq","ms"}
 //    q* = RV (compass) quaternion, g* = GRV (gyro-only) quaternion
 //    nicla/01/status       link health, every 2 s (retained, with Last Will)
 //
@@ -25,6 +29,7 @@
 #include <cmath>
 #include <cstring>
 #include <TinyGPSPlus.h>
+#include <Wire.h>
 
 // ── Wi-Fi credentials ────────────────────────────────────────────
 // Tip: move these into a git-ignored "secrets.h" before pushing to GitHub.
@@ -48,9 +53,17 @@ const WifiCredential WIFI_NETWORKS[] = {
 const size_t WIFI_NETWORK_COUNT =
     sizeof(WIFI_NETWORKS) / sizeof(WIFI_NETWORKS[0]);
 
+// ── WindVane Encoder ──────────────────────────────────────────────
+constexpr int SDA_PIN = 21;
+constexpr int SCL_PIN = 22;
 
+constexpr uint8_t AS5600_ADDR = 0x36;
+constexpr uint8_t STATUS_REG = 0x0B;
+constexpr uint8_t RAW_ANGLE_REG = 0x0C;
 
-// ── GPS ─────────────────────────────────────────────────────
+float bowOffsetDeg = 0.0f;
+
+// ── GPS ───────────────────────────────────────────────────────────
 const int RX_Pin = 16;
 const int TX_Pin = 17;
 TinyGPSPlus gpsModule;
@@ -66,6 +79,7 @@ const char *MQTT_PASSWORD = "";
 const char *MQTT_CLIENT_ID    = "esp32-dual-nicla-gw";
 const char *TOPIC_ORIENT      = "nicla/01/orientation";
 const char *TOPIC_BOOM        = "nicla/01/boom";       // was "Boom Angle"
+const char *TOPIC_ACCEL       = "nicla/01/acceleration";
 const char *TOPIC_STATUS      = "nicla/01/status";
 const char *TOPIC_GPS         = "GPS/01/loc";
 
@@ -92,12 +106,17 @@ struct Peer {
   // latest sample (written in BLE task, read in loop → protected by mux)
   portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
   float q[8] = {1, 0, 0, 0, 1, 0, 0, 0};  // [0..3] RV, [4..7] GRV
+  int16_t accel[3] = {0, 0, 0};            // raw BHY2 acceleration, mg
   uint8_t acc = 0;                         // compass accuracy 0-3
   uint32_t seq = 0;
+  uint16_t orientationSeq = 0;
+  uint16_t accelSeq = 0;
   uint32_t lastRxMs = 0;
   uint32_t rxCount = 0;      // packets received since last status
   uint32_t badCount = 0;     // wrong-length / invalid packets
+  uint32_t disconnectTestCount = 0;
   bool fresh = false;
+  bool accelFresh = false;
   uint32_t lastPubMs = 0;
   int lastDisconnectReason = 0;
   uint32_t disconnects = 0;
@@ -140,30 +159,55 @@ void quatToEuler(const float q[4], float &heading, float &roll, float &pitch) {
 
 // ── Notification handling (runs in the NimBLE task) ─────────────
 void handlePacket(Peer &p, const uint8_t *data, size_t len) {
-  if (len != 20 || data[0] != 2) { p.badCount++; return; }   // must be packet v2
-  float q[8];
-  for (int i = 0; i < 8; i++) {
-    int16_t s;
-    memcpy(&s, data + 2 + 2 * i, 2);
-    q[i] = s / 16384.0f;
-  }
-  // both quaternions must have length ≈ 1, otherwise the packet is garbage
-  for (int k = 0; k < 2; k++) {
-    const float *v = q + 4 * k;
-    float n = v[0]*v[0] + v[1]*v[1] + v[2]*v[2] + v[3]*v[3];
-    if (n < 0.8f || n > 1.2f) { p.badCount++; return; }
-  }
+  if (len != 20) { p.badCount++; return; }
+
   uint16_t seq;
   memcpy(&seq, data + 18, 2);
 
-  portENTER_CRITICAL(&p.mux);
-  memcpy(p.q, q, sizeof(q));
-  p.acc = data[1];
-  p.seq = seq;
-  p.lastRxMs = millis();
-  p.rxCount++;
-  p.fresh = true;
-  portEXIT_CRITICAL(&p.mux);
+  if (data[0] == 2) {
+    float q[8];
+    for (int i = 0; i < 8; i++) {
+      int16_t s;
+      memcpy(&s, data + 2 + 2 * i, 2);
+      q[i] = s / 16384.0f;
+    }
+    // Both quaternions must have length ≈ 1, otherwise the packet is garbage.
+    for (int k = 0; k < 2; k++) {
+      const float *v = q + 4 * k;
+      float n = v[0]*v[0] + v[1]*v[1] + v[2]*v[2] + v[3]*v[3];
+      if (n < 0.8f || n > 1.2f) { p.badCount++; return; }
+    }
+
+    portENTER_CRITICAL(&p.mux);
+    memcpy(p.q, q, sizeof(q));
+    p.acc = data[1];
+    p.orientationSeq = seq;
+    p.seq = seq;
+    p.lastRxMs = millis();
+    p.rxCount++;
+    p.fresh = true;
+    portEXIT_CRITICAL(&p.mux);
+  } else if (data[0] == 3) {
+    int16_t accel[3];
+    memcpy(accel, data + 2, sizeof(accel));
+
+    portENTER_CRITICAL(&p.mux);
+    memcpy(p.accel, accel, sizeof(accel));
+    p.accelSeq = seq;
+    p.seq = seq;
+    p.lastRxMs = millis();
+    p.rxCount++;
+    p.accelFresh = true;
+    portEXIT_CRITICAL(&p.mux);
+  } else if (data[0] == 4) {
+    uint32_t connectedFor;
+    memcpy(&connectedFor, data + 2, sizeof(connectedFor));
+    p.disconnectTestCount++;
+    Serial.printf("[%s] disconnect test packet, connected_ms=%lu\n",
+                  p.name, (unsigned long)connectedFor);
+  } else {
+    p.badCount++;
+  }
 }
 
 // ── Client callbacks: now we SEE disconnects and why ────────────
@@ -356,8 +400,19 @@ bool takeSample(Peer &p, float q[8], uint8_t &acc, uint32_t &seq) {
   portENTER_CRITICAL(&p.mux);
   memcpy(q, p.q, 8 * sizeof(float));
   acc = p.acc;
-  seq = p.seq;
+  seq = p.orientationSeq;
   p.fresh = false;
+  portEXIT_CRITICAL(&p.mux);
+  p.lastPubMs = millis();
+  return true;
+}
+
+bool takeAcceleration(Peer &p, int16_t accel[3], uint32_t &seq) {
+  if (!p.accelFresh || millis() - p.lastPubMs < PUBLISH_MIN_MS) return false;
+  portENTER_CRITICAL(&p.mux);
+  memcpy(accel, p.accel, sizeof(p.accel));
+  seq = p.accelSeq;
+  p.accelFresh = false;
   portEXIT_CRITICAL(&p.mux);
   p.lastPubMs = millis();
   return true;
@@ -375,8 +430,22 @@ void publishData() {
   if (!mqtt.connected()) return;
   char payload[384];
   float q[8];
+  int16_t accel[3];
   uint8_t acc;
   uint32_t seq;
+
+  if (takeAcceleration(orient, accel, seq)) {
+    float ax = accel[0] / 1000.0f;
+    float ay = accel[1] / 1000.0f;
+    float az = accel[2] / 1000.0f;
+    snprintf(payload, sizeof(payload),
+             "{\"ax\":%d,\"ay\":%d,\"az\":%d,"
+             "\"ax_g\":%.5f,\"ay_g\":%.5f,\"az_g\":%.5f,"
+             "\"seq\":%lu,\"ms\":%lu}",
+             accel[0], accel[1], accel[2], ax, ay, az,
+             (unsigned long)seq, (unsigned long)millis());
+    mqtt.publish(TOPIC_ACCEL, payload);
+  }
 
   if (takeSample(orient, q, acc, seq)) {
     float heading, roll, pitch;
