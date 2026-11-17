@@ -91,6 +91,7 @@ const uint32_t DATA_TIMEOUT_MS    = 3000;  // no notifications → force reconne
 const uint32_t STATUS_MS          = 2000;
 const uint32_t PUBLISH_MIN_MS     = 50;   // max 20 Hz per topic to MQTT
 const uint32_t GPS_PUBLISH_MS     = 1000;
+const uint32_t GPS_SERIAL_MS      = 1000;
 
 // ── One struct per Nicla ─────────────────────────────────────────
 struct Peer {
@@ -135,6 +136,7 @@ WiFiClient wifiClient;
 PubSubClient mqtt(wifiClient);
 uint32_t lastWifiTry = 0, lastMqttTry = 0, lastStatus = 0;
 uint32_t lastGpsPublish = 0;
+uint32_t lastGpsSerial = 0;
 uint32_t wifiAttemptStarted = 0;
 size_t wifiNetworkIndex = 0;
 bool wifiAttemptActive = false;
@@ -501,28 +503,67 @@ void displayGPSData() {
   }
 
   uint32_t now = millis();
-  if (!mqtt.connected() || !gpsModule.location.isValid() ||
-      now - lastGpsPublish < GPS_PUBLISH_MS) {
+  if (now - lastGpsSerial >= GPS_SERIAL_MS) {
+    lastGpsSerial = now;
+    if (gpsModule.location.isValid()) {
+      Serial.printf(
+          "[GPS] lat=%.6f lon=%.6f alt=%.2fm sats=%lu hdop=%.2f "
+          "date=%04u-%02u-%02u time=%02u:%02u:%02u.%02u\n",
+          gpsModule.location.lat(), gpsModule.location.lng(),
+          gpsModule.altitude.isValid() ? gpsModule.altitude.meters() : 0.0,
+          gpsModule.satellites.isValid() ? gpsModule.satellites.value() : 0,
+          gpsModule.hdop.isValid() ? gpsModule.hdop.hdop() : 0.0,
+          gpsModule.date.isValid() ? gpsModule.date.year() : 0,
+          gpsModule.date.isValid() ? gpsModule.date.month() : 0,
+          gpsModule.date.isValid() ? gpsModule.date.day() : 0,
+          gpsModule.time.isValid() ? gpsModule.time.hour() : 0,
+          gpsModule.time.isValid() ? gpsModule.time.minute() : 0,
+          gpsModule.time.isValid() ? gpsModule.time.second() : 0,
+          gpsModule.time.isValid() ? gpsModule.time.centisecond() : 0);
+    } else {
+      Serial.printf("[GPS] waiting for location fix (chars=%lu)\n",
+                    (unsigned long)gpsModule.charsProcessed());
+    }
+  }
+
+  if (!mqtt.connected() || now - lastGpsPublish < GPS_PUBLISH_MS) {
     return;
   }
+
+  bool locationValid = gpsModule.location.isValid();
+  bool altitudeValid = gpsModule.altitude.isValid();
+  bool dateValid = gpsModule.date.isValid();
+  bool timeValid = gpsModule.time.isValid();
+  bool satellitesValid = gpsModule.satellites.isValid();
+  bool hdopValid = gpsModule.hdop.isValid();
 
   char payload[256];
   int n = snprintf(
       payload, sizeof(payload),
-      "{\"latitude\":%.6f,\"longitude\":%.6f,\"altitude_m\":%.2f,"
-      "\"date\":\"%04u-%02u-%02u\",\"time\":\"%02u:%02u:%02u.%02u\","
-      "\"satellites\":%lu,\"hdop\":%.2f}",
-      gpsModule.location.lat(), gpsModule.location.lng(),
-      gpsModule.altitude.isValid() ? gpsModule.altitude.meters() : 0.0,
-      gpsModule.date.isValid() ? gpsModule.date.year() : 0,
-      gpsModule.date.isValid() ? gpsModule.date.month() : 0,
-      gpsModule.date.isValid() ? gpsModule.date.day() : 0,
-      gpsModule.time.isValid() ? gpsModule.time.hour() : 0,
-      gpsModule.time.isValid() ? gpsModule.time.minute() : 0,
-      gpsModule.time.isValid() ? gpsModule.time.second() : 0,
-      gpsModule.time.isValid() ? gpsModule.time.centisecond() : 0,
-      gpsModule.satellites.isValid() ? gpsModule.satellites.value() : 0,
-      gpsModule.hdop.isValid() ? gpsModule.hdop.hdop() : 0.0);
+      "{\"location_valid\":%s,\"latitude\":%.6f,\"longitude\":%.6f,"
+      "\"altitude_valid\":%s,\"altitude_m\":%.2f,"
+      "\"date_valid\":%s,\"date\":\"%04u-%02u-%02u\","
+      "\"time_valid\":%s,\"time\":\"%02u:%02u:%02u.%02u\","
+      "\"satellites_valid\":%s,\"satellites\":%lu,"
+      "\"hdop_valid\":%s,\"hdop\":%.2f}",
+      locationValid ? "true" : "false",
+      locationValid ? gpsModule.location.lat() : 0.0,
+      locationValid ? gpsModule.location.lng() : 0.0,
+      altitudeValid ? "true" : "false",
+      altitudeValid ? gpsModule.altitude.meters() : 0.0,
+      dateValid ? "true" : "false",
+      dateValid ? gpsModule.date.year() : 0,
+      dateValid ? gpsModule.date.month() : 0,
+      dateValid ? gpsModule.date.day() : 0,
+      timeValid ? "true" : "false",
+      timeValid ? gpsModule.time.hour() : 0,
+      timeValid ? gpsModule.time.minute() : 0,
+      timeValid ? gpsModule.time.second() : 0,
+      timeValid ? gpsModule.time.centisecond() : 0,
+      satellitesValid ? "true" : "false",
+      satellitesValid ? gpsModule.satellites.value() : 0,
+      hdopValid ? "true" : "false",
+      hdopValid ? gpsModule.hdop.hdop() : 0.0);
 
   if (n <= 0 || static_cast<size_t>(n) >= sizeof(payload)) {
     return;
@@ -533,6 +574,8 @@ void displayGPSData() {
     Serial.println("[MQTT] GPS publish failed");
   }
 }
+
+
 
 // ── Arduino entry points ─────────────────────────────────────────
 void setup() {

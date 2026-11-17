@@ -174,16 +174,24 @@ uses an MQTT Last Will message of `{"online":false}`.
 
 ### GPS
 
-`GPS/01/loc` is published once per second when the GPS location is valid:
+`GPS/01/loc` is published once per second whenever MQTT is connected. The
+message is sent even before a GPS fix is available; validity fields indicate
+which values are current:
 
 ```json
 {
+  "location_valid": true,
   "latitude": 51.123456,
   "longitude": -0.123456,
+  "altitude_valid": true,
   "altitude_m": 10.5,
+  "date_valid": true,
   "date": "2026-01-02",
+  "time_valid": true,
   "time": "12:34:56.78",
+  "satellites_valid": true,
   "satellites": 8,
+  "hdop_valid": true,
   "hdop": 1.2
 }
 ```
@@ -214,4 +222,6 @@ The serial monitor reports:
 - MQTT connection failures and client state.
 - BLE discovery, connection, subscription, and disconnect results.
 - Periodic peer status including packet rate, invalid packets, and drops.
+- GPS readings once per second, including a waiting-for-fix message until a
+  valid location is available.
 - GPS publish failures.
