@@ -62,6 +62,11 @@ constexpr uint8_t STATUS_REG = 0x0B;
 constexpr uint8_t RAW_ANGLE_REG = 0x0C;
 
 float bowOffsetDeg = 0.0f;
+float windAngle = 0.0f;
+float windSensorAngle = 0.0f;
+uint16_t windRawAngle = 0;
+bool windAngleValid = false;
+uint32_t lastEncoderRead = 0;
 
 // ── GPS ───────────────────────────────────────────────────────────
 const int RX_Pin = 16;
@@ -82,6 +87,7 @@ const char *TOPIC_BOOM        = "nicla/01/boom";       // was "Boom Angle"
 const char *TOPIC_ACCEL       = "nicla/01/acceleration";
 const char *TOPIC_STATUS      = "nicla/01/status";
 const char *TOPIC_GPS         = "GPS/01/loc";
+const char *TOPIC_ENCODER     = "Encoder/01/data";
 
 // ── Timing ───────────────────────────────────────────────────────
 const uint32_t SCAN_TIME_MS       = 5000;  // one discovery scan
@@ -92,6 +98,7 @@ const uint32_t STATUS_MS          = 2000;
 const uint32_t PUBLISH_MIN_MS     = 50;   // max 20 Hz per topic to MQTT
 const uint32_t GPS_PUBLISH_MS     = 1000;
 const uint32_t GPS_SERIAL_MS      = 1000;
+const uint32_t ENCODER_READ_MS    = 100;
 
 // ── One struct per Nicla ─────────────────────────────────────────
 struct Peer {
@@ -157,6 +164,43 @@ void quatToEuler(const float q[4], float &heading, float &roll, float &pitch) {
   roll *= 180.0f / M_PI;
   pitch *= 180.0f / M_PI;
   if (heading < 0.0f) heading += 360.0f;
+}
+
+bool as5600Read(uint8_t reg, uint8_t *buf, uint8_t count) {
+  Wire.beginTransmission(AS5600_ADDR);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom(AS5600_ADDR, count) != count) return false;
+  for (uint8_t i = 0; i < count; i++) buf[i] = Wire.read();
+  return true;
+}
+
+void readWindAngle() {
+  uint32_t now = millis();
+  if (now - lastEncoderRead < ENCODER_READ_MS) return;
+  lastEncoderRead = now;
+
+  uint8_t status;
+  if (!as5600Read(STATUS_REG, &status, 1)) {
+    windAngleValid = false;
+    return;
+  }
+
+  if (!(status & 0x20)) {
+    windAngleValid = false;
+    return;
+  }
+
+  uint8_t bytes[2];
+  if (!as5600Read(RAW_ANGLE_REG, bytes, 2)) {
+    windAngleValid = false;
+    return;
+  }
+
+  windRawAngle = ((uint16_t(bytes[0]) << 8) | bytes[1]) & 0x0FFF;
+  windSensorAngle = windRawAngle * (360.0f / 4096.0f);
+  windAngle = fmodf(windSensorAngle - bowOffsetDeg + 540.0f, 360.0f) - 180.0f;
+  windAngleValid = true;
 }
 
 // ── Notification handling (runs in the NimBLE task) ─────────────
@@ -496,6 +540,22 @@ void publishStatus() {
   if (mqtt.connected()) mqtt.publish(TOPIC_STATUS, line, true);
 }
 
+void publishEncoderData() {
+  static uint32_t lastEncoderPublish = 0;
+  uint32_t now = millis();
+  if (!mqtt.connected() || now - lastEncoderPublish < ENCODER_READ_MS) return;
+  lastEncoderPublish = now;
+
+  char payload[160];
+  int n = snprintf(payload, sizeof(payload),
+                   "{\"angle_deg\":%.2f,\"valid\":%s,"
+                   "\"raw\":%u,\"sensor_deg\":%.2f,\"ms\":%lu}",
+                   windAngle, windAngleValid ? "true" : "false",
+                   windRawAngle, windSensorAngle, (unsigned long)now);
+  if (n <= 0 || static_cast<size_t>(n) >= sizeof(payload)) return;
+
+  mqtt.publish(TOPIC_ENCODER, payload);
+}
 
 void displayGPSData() {
   while (gpsSerialPort.available() > 0) {
@@ -580,6 +640,7 @@ void displayGPSData() {
 // ── Arduino entry points ─────────────────────────────────────────
 void setup() {
   Serial.begin(115200);
+  Wire.begin(SDA_PIN, SCL_PIN, 100000);
   WiFi.mode(WIFI_STA);
   // NOTE: do NOT call WiFi.setSleep(false) – Wi-Fi modem sleep is required
   // when Wi-Fi and BLE share the ESP32 radio.
@@ -606,8 +667,10 @@ void setup() {
 void loop() {
   manageNetwork();
   manageBle();
+  readWindAngle();
   displayGPSData();
   publishData();
+  publishEncoderData();
   publishStatus();
   delay(5);
 }

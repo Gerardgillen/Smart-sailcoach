@@ -37,6 +37,15 @@ The GPS uses ESP32 hardware serial port 2:
 
 The GPS baud rate is `9600`.
 
+The AS5600 wind vane encoder uses the ESP32 I2C bus:
+
+| AS5600 signal | ESP32 pin |
+| --- | ---: |
+| SDA | GPIO 21 |
+| SCL | GPIO 22 |
+
+The I2C bus runs at `100 kHz`.
+
 The two Nicla devices must advertise the BLE services and characteristics
 configured in `src/main.cpp`:
 
@@ -100,6 +109,7 @@ password values.
 | `nicla/01/acceleration` | No | `NiclaMain` acceleration |
 | `nicla/01/status` | Yes | Gateway and BLE link health |
 | `GPS/01/loc` | No | Valid GPS location data |
+| `Encoder/01/data` | No | AS5600 wind vane angle |
 
 ### Orientation
 
@@ -195,6 +205,24 @@ which values are current:
   "hdop": 1.2
 }
 ```
+
+### Encoder
+
+`Encoder/01/data` publishes every 100 ms while MQTT is connected:
+
+```json
+{
+  "angle_deg": 12.34,
+  "valid": true,
+  "raw": 2048,
+  "sensor_deg": 180.0,
+  "ms": 123456
+}
+```
+
+`angle_deg` is relative to `bowOffsetDeg`. Set that constant in
+[`src/main.cpp`](src/main.cpp) to the sensor reading when the vane points at
+the bow.
 
 ## Building and uploading
 
