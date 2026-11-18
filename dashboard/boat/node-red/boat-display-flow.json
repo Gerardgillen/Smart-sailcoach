@@ -104,9 +104,26 @@
     "y": 210,
     "wires": [
       [
+        "bd_fn_identity",
         "bd_fn_race"
       ]
     ]
+  },
+  {
+    "id": "bd_fn_identity",
+    "type": "function",
+    "z": "bd_tab_boat",
+    "name": "Device and user",
+    "func": "let c = msg.payload;\nif (typeof c === \"string\") {\n    try { c = JSON.parse(c); } catch (e) { c = {}; }\n}\nconst deviceId = c && (c.Device !== undefined ? c.Device : c.device);\nconst userName = c && (c.User !== undefined ? c.User : c.user);\nif (deviceId !== undefined || userName !== undefined) {\n    if (deviceId !== undefined) flow.set(\"deviceId\", String(deviceId));\n    if (userName !== undefined) flow.set(\"userName\", String(userName).toLowerCase());\n    node.status({ fill: \"green\", shape: \"dot\", text: \"Device \" + (flow.get(\"deviceId\") || \"-\") + \" / \" + (flow.get(\"userName\") || \"-\") });\n}\nreturn null;",
+    "outputs": 0,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 300,
+    "y": 210,
+    "wires": []
   },
   {
     "id": "bd_mqtt_cmd",

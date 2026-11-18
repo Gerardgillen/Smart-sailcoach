@@ -52,6 +52,14 @@ After the reboot, the screen opens full-screen on the display. It keeps retrying
 
 The page is opened as a local file (`file://`), so it still loads if Node-RED is down. In that case it shows "NO DATA FROM NODE-RED" instead of an error page.
 
+When you edit the dashboard files, run the installer again to copy the updated `display/` folder to the kiosk's deployed location before restarting Chromium:
+
+```bash
+bash ~/boat-display/kiosk/install.sh
+```
+
+The launcher resolves `display/index.html` relative to the installed launcher, so it cannot accidentally open a different dashboard copy.
+
 ### Testing on a laptop first
 
 - Open `display/index.html` in Chrome and resize the window to 480 × 800 (DevTools → device toolbar).

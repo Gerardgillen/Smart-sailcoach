@@ -3,24 +3,22 @@
 #   bash kiosk/install.sh
 set -e
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
-DEST="$HOME/boat-display"
+START="$SRC/kiosk/start-boat-display.sh"
 
-# 1. Copy the display files to ~/boat-display
-if [ "$SRC" != "$DEST" ]; then
-  mkdir -p "$DEST"
-  cp -r "$SRC/display" "$SRC/kiosk" "$DEST/"
-fi
-chmod +x "$DEST/kiosk/start-boat-display.sh"
+# Run the dashboard directly from this checkout. Do not create or start a copy.
+chmod +x "$START"
 
 # 2. Start the display when the desktop loads (labwc = Raspberry Pi OS desktop)
 mkdir -p "$HOME/.config/labwc"
 AUTO="$HOME/.config/labwc/autostart"
 touch "$AUTO"
-if ! grep -q "start-boat-display.sh" "$AUTO"; then
-  # lwrespawn restarts the browser if it ever closes or crashes.
-  # The short sleep avoids a white screen when Chromium starts too early.
-  echo "sleep 5 && /usr/bin/lwrespawn $DEST/kiosk/start-boat-display.sh &" >> "$AUTO"
-fi
+tmp="$(mktemp)"
+grep -v "start-boat-display.sh" "$AUTO" > "$tmp" || true
+mv "$tmp" "$AUTO"
+
+# lwrespawn restarts the browser if it ever closes or crashes.
+# The short sleep avoids a white screen when Chromium starts too early.
+echo "sleep 5 && /usr/bin/lwrespawn $START &" >> "$AUTO"
 
 # 3. Stop the screen going blank during a race
 if command -v raspi-config >/dev/null; then

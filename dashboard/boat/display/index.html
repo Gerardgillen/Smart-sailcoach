@@ -74,15 +74,11 @@
           <span class="num wind-val" id="windAngle">---°</span>
           <span class="tack" id="windTack"></span>
         </div>
-        <div class="wind-cell">
-          <span class="label">POINT OF SAIL</span>
-          <span class="pos" id="pointOfSail">--</span>
-        </div>
       </div>
     </section>
 
     <!-- Number tiles -->
-    <section class="tiles" aria-label="Speed and heel">
+    <section class="tiles" aria-label="Speed statistics">
       <div class="tile tile-primary" id="tileSpeed">
         <span class="label">SPEED</span>
         <span class="value"><b class="num" id="speedVal">-.-</b><small>kn</small></span>
@@ -94,10 +90,6 @@
       <div class="tile" id="tileMax">
         <span class="label">MAX SPEED</span>
         <span class="value"><b class="num" id="maxVal">-.-</b><small>kn</small></span>
-      </div>
-      <div class="tile" id="tileHeel">
-        <span class="label">HEEL</span>
-        <span class="value"><b class="num" id="heelVal">--</b><small>°</small><em id="heelSide"></em></span>
       </div>
     </section>
   </main>
@@ -112,9 +104,27 @@
       <button class="btn sheet-btn" id="btnTheme">Switch to day mode</button>
       <button class="btn sheet-btn" id="btnDemo">Turn demo data on</button>
       <button class="btn sheet-btn" id="btnReload">Reload display</button>
+      <button class="btn sheet-btn" id="btnIdentity">Device &amp; user</button>
       <p class="sheet-info">Node-RED: <span id="wsInfo">-</span></p>
       <p class="sheet-info">Last update: <span id="lastInfo">-</span></p>
       <button class="btn sheet-btn sheet-close" id="btnClose">Close</button>
+    </div>
+  </div>
+
+  <div class="identity-sheet" id="identitySheet" hidden>
+    <div class="identity-card" role="dialog" aria-modal="true" aria-labelledby="identityTitle">
+      <h2 id="identityTitle">Device &amp; user</h2>
+      <div class="identity-table">
+        <label for="deviceId">Device ID</label>
+        <input id="deviceId" name="deviceId" type="text" inputmode="numeric" pattern="[0-9]+" autocomplete="off" maxlength="32" placeholder="Numbers only">
+        <label for="userName">User name</label>
+        <input id="userName" name="userName" type="text" pattern="[a-z]+(?: [a-z]+)*" autocomplete="name" maxlength="64" placeholder="Lowercase name">
+      </div>
+      <p class="identity-error" id="identityError" role="alert" hidden></p>
+      <div class="identity-actions">
+        <button class="btn sheet-btn" id="btnIdentityCancel">Cancel</button>
+        <button class="btn sheet-btn sheet-close" id="btnIdentityConfirm">Confirm</button>
+      </div>
     </div>
   </div>
 

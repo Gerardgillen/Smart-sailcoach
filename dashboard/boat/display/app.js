@@ -27,8 +27,14 @@
   try { saved = JSON.parse(localStorage.getItem("boatDisplay") || "{}"); } catch (e) {}
   if (saved.theme) CFG.theme = saved.theme;
   if (typeof saved.demo === "boolean") CFG.demo = saved.demo;
+  if (saved.deviceId) CFG.deviceId = saved.deviceId;
+  if (saved.userName) CFG.userName = saved.userName;
   function save() {
-    try { localStorage.setItem("boatDisplay", JSON.stringify({ theme: CFG.theme, demo: CFG.demo })); } catch (e) {}
+    try {
+      localStorage.setItem("boatDisplay", JSON.stringify({
+        theme: CFG.theme, demo: CFG.demo, deviceId: CFG.deviceId, userName: CFG.userName
+      }));
+    } catch (e) {}
   }
 
   var $ = function (id) { return document.getElementById(id); };
@@ -40,14 +46,16 @@
     btnStart: $("btnStart"), btnStop: $("btnStop"), btnReset: $("btnReset"),
     card: $("card"), windGroup: $("windGroup"), noGo: $("noGo"),
     headingVal: $("headingVal"), windDir: $("windDir"), windAngle: $("windAngle"),
-    windTack: $("windTack"), pointOfSail: $("pointOfSail"),
+    windTack: $("windTack"),
     speedVal: $("speedVal"), avgVal: $("avgVal"), maxVal: $("maxVal"),
-    heelVal: $("heelVal"), heelSide: $("heelSide"),
-    tileSpeed: $("tileSpeed"), tileHeel: $("tileHeel"),
+    tileSpeed: $("tileSpeed"),
     banner: $("banner"), sheet: $("sheet"),
     btnSettings: $("btnSettings"), btnTheme: $("btnTheme"), btnDemo: $("btnDemo"),
     btnReload: $("btnReload"), btnClose: $("btnClose"),
-    wsInfo: $("wsInfo"), lastInfo: $("lastInfo")
+    wsInfo: $("wsInfo"), lastInfo: $("lastInfo"),
+    btnIdentity: $("btnIdentity"), identitySheet: $("identitySheet"),
+    deviceId: $("deviceId"), userName: $("userName"), identityError: $("identityError"),
+    btnIdentityCancel: $("btnIdentityCancel"), btnIdentityConfirm: $("btnIdentityConfirm")
   };
 
   el.boatName.textContent = CFG.boatName;
@@ -130,16 +138,6 @@
   var clockOffset = 0;      // Node-RED clock minus this screen's clock
   var connected = false;
 
-  function pointOfSail(awa) {
-    var a = Math.abs(awa);
-    if (a < CFG.noGoHalfAngle) return { text: "IN IRONS", alert: true };
-    if (a < 50) return { text: "CLOSE-HAULED" };
-    if (a < 75) return { text: "CLOSE REACH" };
-    if (a < 110) return { text: "BEAM REACH" };
-    if (a < 150) return { text: "BROAD REACH" };
-    return { text: "RUNNING" };
-  }
-
   function setPill(node, ok) { node.classList.toggle("ok", !!ok); }
   function setStale(nodes, age) {
     var stale = !isNum(age) || age > CFG.staleAfter;
@@ -164,26 +162,16 @@
       el.windGroup.classList.remove("off");
       el.windAngle.textContent = Math.round(Math.abs(awa)) + "°";
       el.windTack.textContent = Math.abs(awa) < 1 || Math.abs(awa) > 179 ? "" : (awa > 0 ? "STBD TACK" : "PORT TACK");
-      var p = pointOfSail(awa);
-      el.pointOfSail.textContent = p.text;
-      el.pointOfSail.classList.toggle("alert", !!p.alert);
     } else {
       el.windGroup.classList.add("off");
       el.windAngle.textContent = "---°";
       el.windTack.textContent = "";
-      el.pointOfSail.textContent = "--";
-      el.pointOfSail.classList.remove("alert");
     }
-    setStale([el.windDir, el.windAngle, el.pointOfSail, el.windGroup], st.windAge);
+    setStale([el.windDir, el.windAngle, el.windGroup], st.windAge);
 
-    // Speed + heel
+    // Speed
     el.speedVal.textContent = fmtKn(f.sog);
     setStale([el.tileSpeed], st.speedAge);
-    if (isNum(f.heel)) {
-      el.heelVal.textContent = Math.round(Math.abs(f.heel));
-      el.heelSide.textContent = Math.abs(f.heel) < 1 ? "" : (f.heel > 0 ? "STBD" : "PORT");
-    } else { el.heelVal.textContent = "--"; el.heelSide.textContent = ""; }
-    setStale([el.tileHeel], st.headingAge);
 
     // Race stats
     var r = f.race || {};
@@ -309,6 +297,45 @@
   });
   el.btnDemo.addEventListener("click", function () { CFG.demo = !CFG.demo; save(); location.reload(); });
   el.btnReload.addEventListener("click", function () { location.reload(); });
+  el.deviceId.value = saved.deviceId || "";
+  el.userName.value = saved.userName || "";
+
+  function openIdentity() {
+    el.identityError.hidden = true;
+    el.identitySheet.hidden = false;
+    el.deviceId.focus();
+  }
+  function closeIdentity() { el.identitySheet.hidden = true; }
+
+  el.btnIdentity.addEventListener("click", openIdentity);
+  el.btnIdentityCancel.addEventListener("click", closeIdentity);
+  el.deviceId.addEventListener("input", function () {
+    el.deviceId.value = el.deviceId.value.replace(/[^0-9]/g, "");
+  });
+  el.userName.addEventListener("input", function () {
+    el.userName.value = el.userName.value.toLowerCase();
+  });
+  el.btnIdentityConfirm.addEventListener("click", function () {
+    var deviceId = el.deviceId.value.trim();
+    var userName = el.userName.value.trim();
+    if (!/^[0-9]+$/.test(deviceId)) {
+      el.identityError.textContent = "Device ID must contain numbers only.";
+      el.identityError.hidden = false;
+      el.deviceId.focus();
+      return;
+    }
+    if (!/^[a-z]+(?: [a-z]+)*$/.test(userName)) {
+      el.identityError.textContent = "User name must be lowercase letters only.";
+      el.identityError.hidden = false;
+      el.userName.focus();
+      return;
+    }
+    CFG.deviceId = deviceId;
+    CFG.userName = userName;
+    save();
+    send({ Device: deviceId, User: userName });
+    closeIdentity();
+  });
   document.addEventListener("contextmenu", function (e) { e.preventDefault(); });
 
   /* ---------------- Demo data (no Node-RED needed) ---------------- */
