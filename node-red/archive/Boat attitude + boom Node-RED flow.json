@@ -1,0 +1,232 @@
+[
+  {
+    "id": "bw_tab",
+    "type": "tab",
+    "label": "Boat attitude + boom",
+    "disabled": false,
+    "info": "True boom angle from NiclaMain + NiclaBoom quaternions"
+  },
+  {
+    "id": "bw_mq1",
+    "type": "mqtt in",
+    "z": "bw_tab",
+    "name": "nicla/01/orientation",
+    "topic": "nicla/01/orientation",
+    "qos": "0",
+    "datatype": "json",
+    "broker": "bw_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 170,
+    "y": 80,
+    "wires": [
+      [
+        "bw_fn"
+      ]
+    ]
+  },
+  {
+    "id": "bw_mq2",
+    "type": "mqtt in",
+    "z": "bw_tab",
+    "name": "nicla/01/boom",
+    "topic": "nicla/01/boom",
+    "qos": "0",
+    "datatype": "json",
+    "broker": "bw_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 170,
+    "y": 140,
+    "wires": [
+      [
+        "bw_fn"
+      ]
+    ]
+  },
+  {
+    "id": "bw_mq3",
+    "type": "mqtt in",
+    "z": "bw_tab",
+    "name": "nicla/01/status",
+    "topic": "nicla/01/status",
+    "qos": "0",
+    "datatype": "json",
+    "broker": "bw_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 170,
+    "y": 200,
+    "wires": [
+      [
+        "bw_fn"
+      ]
+    ]
+  },
+  {
+    "id": "bw_fn",
+    "type": "function",
+    "z": "bw_tab",
+    "name": "True boom angle",
+    "func": "// ─────────────────────────────────────────────────────────────────\n//  Node-RED function: \"True boom angle\"\n//\n//  Inputs (wire all of these into this node):\n//    topic nicla/01/orientation  payload {qw,qx,qy,qz,...}  ← boat Nicla\n//    topic nicla/01/boom         payload {qw,qx,qy,qz,...}  ← boom Nicla\n//    topic nicla/01/status       payload {...}               ← link health\n//    topic \"tare_boom\"   → boom is on the centreline NOW (store zero)\n//    topic \"level_boat\"  → boat is sitting level NOW (store heel/pitch zero)\n//    topic \"reset\"       → clear both calibrations\n//\n//  Output: msg.payload = { heading, roll, pitch, boom, ... } for the widget\n// ─────────────────────────────────────────────────────────────────\n\n// ── Settings you may need to change after the bench test ─────────\nconst FORWARD_AXIS   = 'x';  // which NiclaMain axis points to the bow: 'x','-x','y','-y'\nconst HEADING_OFFSET = 0;    // deg added to heading (mounting error / declination; Kinsale ≈ -3)\nconst BOOM_SIGN      = 1;    // set to -1 if boom-to-starboard shows as negative\nconst HEEL_SIGN      = 1;    // set to -1 if heeling to starboard shows as negative\nconst PITCH_SIGN     = 1;    // set to -1 if bow-up shows as negative\nconst STALE_MS       = 3000; // sensor counts as offline after this long\n\n// ── Quaternion maths (w,x,y,z) ───────────────────────────────────\nconst mul = (a, b) => ({\n    w: a.w*b.w - a.x*b.x - a.y*b.y - a.z*b.z,\n    x: a.w*b.x + a.x*b.w + a.y*b.z - a.z*b.y,\n    y: a.w*b.y - a.x*b.z + a.y*b.w + a.z*b.x,\n    z: a.w*b.z + a.x*b.y - a.y*b.x + a.z*b.w });\nconst conj = q => ({ w: q.w, x: -q.x, y: -q.y, z: -q.z });\nconst norm = q => { const n = Math.hypot(q.w, q.x, q.y, q.z) || 1;\n                    return { w: q.w/n, x: q.x/n, y: q.y/n, z: q.z/n }; };\nconst rotate = (q, v) => { const r = mul(mul(q, { w: 0, ...v }), conj(q));\n                           return { x: r.x, y: r.y, z: r.z }; };\nconst wrap180 = a => ((a % 360) + 540) % 360 - 180;\nconst wrap360 = a => ((a % 360) + 360) % 360;\nconst DEG = 180 / Math.PI;\nconst AXES = { x: {x:1,y:0,z:0}, '-x': {x:-1,y:0,z:0}, y: {x:0,y:1,z:0}, '-y': {x:0,y:-1,z:0} };\nconst UP = { x: 0, y: 0, z: 1 };\nconst cross = (a, b) => ({ x: a.y*b.z - a.z*b.y, y: a.z*b.x - a.x*b.z, z: a.x*b.y - a.y*b.x });\nconst toQ = p => (p && [p.qw, p.qx, p.qy, p.qz].every(Number.isFinite))\n                 ? norm({ w: p.qw, x: p.qx, y: p.qy, z: p.qz }) : null;\n\n// ── Store incoming data ──────────────────────────────────────────\nconst now = Date.now();\nconst st = context.get('st') || { boat: null, boom: null, tBoat: 0, tBoom: 0, link: null, lastBoom: null };\nconst cal = flow.get('boomCal') || { tare: null, heel0: 0, pitch0: 0 };\nconst topic = msg.topic || '';\n\nif (topic.endsWith('/orientation')) { st.boat = toQ(msg.payload); st.tBoat = now; }\nelse if (topic.endsWith('/boom'))   { st.boom = toQ(msg.payload); st.tBoom = now; }\nelse if (topic.endsWith('/status')) { st.link = msg.payload; context.set('st', st); return null; }\ncontext.set('st', st);\n\n// ── Attitude of the boat (heading / heel / pitch) ────────────────\nfunction attitude(qb) {\n    const fwdS = AXES[FORWARD_AXIS] || AXES.x;   // bow axis in sensor frame\n    const stbdS = cross(fwdS, UP);                // starboard axis in sensor frame\n    const f = rotate(qb, fwdS);                   // bow direction in world (ENU)\n    const s = rotate(qb, stbdS);\n    return {\n        heading: wrap360(Math.atan2(f.x, f.y) * DEG + HEADING_OFFSET), // 0=N, 90=E\n        pitch:   PITCH_SIGN * Math.asin(Math.max(-1, Math.min(1, f.z))) * DEG, // + = bow up\n        heel:    HEEL_SIGN * -Math.asin(Math.max(-1, Math.min(1, s.z))) * DEG  // + = to stbd\n    };\n}\n\n// ── True boom angle ──────────────────────────────────────────────\n// rel = boom orientation expressed in the BOAT's frame (removes heading,\n// heel and pitch). After the tare, rel * conj(tare) is a pure rotation\n// about the mast; its twist about the boat's \"up\" axis is the boom angle.\nfunction relBoom(qb, qm) { return mul(conj(qb), qm); }\nfunction boomAngle(qb, qm, tare) {\n    let d = relBoom(qb, qm);\n    if (tare) d = mul(d, conj(tare));\n    return wrap180(2 * Math.atan2(d.z, d.w) * DEG);   // twist about z\n}\n\n// ── Calibration commands ─────────────────────────────────────────\nif (topic === 'tare_boom') {\n    if (!st.boat || !st.boom || now - st.tBoom > STALE_MS || now - st.tBoat > STALE_MS) {\n        node.warn('Tare needs LIVE data from BOTH Niclas'); return null; }\n    cal.tare = relBoom(st.boat, st.boom);\n    flow.set('boomCal', cal);\n    node.status({ fill: 'green', shape: 'dot', text: 'boom tared' });\n} else if (topic === 'level_boat') {\n    if (!st.boat) { node.warn('Level needs NiclaMain data'); return null; }\n    const a = attitude(st.boat);\n    cal.heel0 = a.heel; cal.pitch0 = a.pitch;\n    flow.set('boomCal', cal);\n    node.status({ fill: 'green', shape: 'dot', text: 'boat levelled' });\n} else if (topic === 'reset') {\n    flow.set('boomCal', { tare: null, heel0: 0, pitch0: 0 });\n    node.status({ fill: 'yellow', shape: 'ring', text: 'calibration cleared' });\n    return null;\n}\n\n// Only send to the widget when the boat sample (or a command) arrives,\n// so the UI updates at the boat-sensor rate and not twice as often.\nif (!st.boat || topic.endsWith('/boom')) return null;\n\nconst a = attitude(st.boat);\nconst boatOk = now - st.tBoat < STALE_MS;\nconst boomOk = !!st.boom && now - st.tBoom < STALE_MS;\n// Only calculate the boom angle while NiclaBoom data is LIVE. If it goes\n// quiet (unplugged, out of range) the old boom quaternion is no longer true,\n// and comparing it with a boat that is still moving gives a nonsense angle.\n// Instead: boom = null, and boomLast holds the last good value for display.\nlet boom = null;\nif (boomOk) {\n    boom = BOOM_SIGN * boomAngle(st.boat, st.boom, cal.tare);\n    st.lastBoom = boom;\n    context.set('st', st);\n}\n\nmsg.payload = {\n    heading: +a.heading.toFixed(1),\n    heel:    +(a.heel  - cal.heel0).toFixed(1),\n    pitch:   +(a.pitch - cal.pitch0).toFixed(1),\n    boom:    boom === null ? null : +boom.toFixed(1),      // null = no live boom data\n    boomLast: st.lastBoom === null ? null : +st.lastBoom.toFixed(1),\n    boomTared: !!cal.tare,\n    boatOk, boomOk,\n    link: st.link\n};\nnode.status({ fill: boomOk ? 'green' : 'red', shape: 'dot',\n              text: `hdg ${msg.payload.heading}  boom ${boom === null ? 'NO DATA' : msg.payload.boom}${cal.tare ? '' : ' (not tared)'}` });\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 450,
+    "y": 140,
+    "wires": [
+      [
+        "bw_tpl",
+        "bw_dbg"
+      ]
+    ]
+  },
+  {
+    "id": "bw_tpl",
+    "type": "ui-template",
+    "z": "bw_tab",
+    "group": "bw_group",
+    "page": "",
+    "ui": "",
+    "name": "Boat widget",
+    "order": 1,
+    "width": "12",
+    "height": "0",
+    "head": "",
+    "format": "<template>\n  <div class=\"bw\">\n    <div class=\"top\">\n      <!-- ───── Compass + top view of boat + boom ───── -->\n      <div class=\"compassWrap\">\n      <svg viewBox=\"-130 -130 260 260\" class=\"compass\" role=\"img\" aria-label=\"Boat heading and boom angle\">\n        <circle r=\"122\" class=\"rose\"/>\n        <g v-for=\"a in ticks\" :key=\"'t'+a\" :transform=\"'rotate(' + a + ')'\">\n          <line :y1=\"-122\" :y2=\"a % 90 === 0 ? -106 : (a % 30 === 0 ? -111 : -116)\"\n                :class=\"a % 90 === 0 ? 'tick major' : 'tick'\"/>\n        </g>\n        <g v-for=\"c in cardinals\" :key=\"c.t\" :transform=\"'rotate(' + c.a + ') translate(0,' + (c.big ? -92 : -96) + ') rotate(' + (-c.a) + ')'\">\n          <text :class=\"c.big ? 'card big' : 'card'\" dy=\"0.35em\">{{ c.t }}</text>\n        </g>\n\n        <!-- boat, rotated to heading -->\n        <g class=\"spin\" :style=\"{ transform: 'rotate(' + hdgShown + 'deg)' }\">\n          <line y1=\"-68\" y2=\"-84\" class=\"lubber\"/>\n          <path d=\"M0,-64 C22,-34 24,18 16,52 L-16,52 C-24,18 -22,-34 0,-64 Z\" class=\"hull\"/>\n          <line y1=\"-16\" y2=\"58\" class=\"centre\"/>\n          <!-- boom + sail -->\n          <g v-if=\"hasBoom\" :class=\"{ held: !boomLive }\">\n            <path :d=\"arcPath\" class=\"arc\"/>\n            <path :d=\"sailPath\" class=\"sail\"/>\n            <line :x1=\"0\" :y1=\"MAST_Y\" :x2=\"boomX\" :y2=\"boomY\" class=\"boom\"/>\n            <circle :cx=\"boomX\" :cy=\"boomY\" r=\"3.5\" class=\"boomEnd\"/>\n          </g>\n          <circle :cy=\"MAST_Y\" r=\"4.5\" class=\"mast\"/>\n        </g>\n      </svg>\n      <div class=\"hdgTxt\">Heading {{ fmt(d.heading, 0) }}° {{ compassPoint(d.heading) }}</div>\n      </div>\n\n      <!-- ───── Heel (stern view) and pitch (side view) ───── -->\n      <div class=\"gauges\">\n        <div class=\"gauge\">\n          <svg viewBox=\"-75 -66 150 84\" role=\"img\" aria-label=\"Heel\">\n            <path d=\"M-56,0 A56,56 0 0 1 56,0\" class=\"scale\"/>\n            <g v-for=\"a in [-40,-30,-20,-10,0,10,20,30,40]\" :key=\"'h'+a\" :transform=\"'rotate(' + a + ')'\">\n              <line y1=\"-56\" :y2=\"a === 0 ? -48 : -51\" class=\"tick\"/>\n            </g>\n            <text x=\"-62\" y=\"12\" class=\"small\">P</text><text x=\"62\" y=\"12\" class=\"small\">S</text>\n            <g class=\"spin\" :style=\"{ transform: 'rotate(' + clamp(d.heel, 60) + 'deg)' }\">\n              <line y1=\"4\" y2=\"-50\" class=\"mastLine\"/>\n              <path d=\"M-26,0 L26,0 L18,12 Q0,18 -18,12 Z\" class=\"hull\"/>\n            </g>\n          </svg>\n          <div class=\"cap\"><b>{{ fmt(Math.abs(d.heel), 0) }}°</b> heel {{ side(d.heel, 'stbd', 'port') }}</div>\n        </div>\n        <div class=\"gauge\">\n          <svg viewBox=\"-75 -46 150 64\" role=\"img\" aria-label=\"Pitch\">\n            <line x1=\"-66\" x2=\"66\" y1=\"0\" y2=\"0\" class=\"water\"/>\n            <g class=\"spin\" :style=\"{ transform: 'rotate(' + (-clamp(d.pitch, 30)) + 'deg)' }\">\n              <path d=\"M-50,-6 L54,-6 Q46,8 34,10 L-46,10 Z\" class=\"hull\"/>\n              <line x1=\"4\" y1=\"-6\" x2=\"4\" y2=\"-40\" class=\"mastLine\"/>\n            </g>\n            <text x=\"62\" y=\"16\" class=\"small\">bow</text>\n          </svg>\n          <div class=\"cap\"><b>{{ fmt(Math.abs(d.pitch), 0) }}°</b> {{ side(d.pitch, 'bow up', 'bow down') }}</div>\n        </div>\n      </div>\n    </div>\n\n    <!-- ───── Numbers ───── -->\n    <div class=\"tiles\">\n      <div><b>{{ fmt(d.heading, 0) }}°</b><small>heading {{ compassPoint(d.heading) }}</small></div>\n      <div><b>{{ fmt(d.heel, 0) }}°</b><small>heel (roll)</small></div>\n      <div><b>{{ fmt(d.pitch, 0) }}°</b><small>pitch</small></div>\n      <div :class=\"{ heldTile: hasBoom && !boomLive }\"><b>{{ hasBoom ? fmt(Math.abs(boomVal), 0) + '°' : '-' }}</b><small>boom {{ hasBoom ? side(boomVal, 'stbd', 'port') : '' }}{{ hasBoom && !boomLive ? ' (last, no data)' : '' }}</small></div>\n    </div>\n\n    <div class=\"foot\">\n      <span :class=\"['chip', d.boatOk ? 'ok' : 'bad']\">NiclaMain {{ d.boatOk ? 'online' : 'offline' }}</span>\n      <span :class=\"['chip', d.boomOk ? 'ok' : 'bad']\">NiclaBoom {{ d.boomOk ? 'online' : 'offline' }}</span>\n      <span v-if=\"!d.boomTared\" class=\"chip warn\">boom not tared</span>\n      <span class=\"grow\"></span>\n      <button @click=\"cmd('tare_boom')\" title=\"Hold the boom on the centreline, then press\">Tare boom</button>\n      <button @click=\"cmd('level_boat')\" title=\"Boat sitting level, then press\">Level boat</button>\n      <button @click=\"cmd('reset')\" class=\"ghost\">Reset</button>\n    </div>\n  </div>\n</template>\n\n<script>\nexport default {\n  data() {\n    return {\n      MAST_Y: -16, BOOM_LEN: 66,\n      d: { heading: 0, heel: 0, pitch: 0, boom: null, boomLast: null, boatOk: false, boomOk: false, boomTared: false },\n      hdgShown: 0,\n      ticks: Array.from({ length: 36 }, (_, i) => i * 10),\n      cardinals: [\n        { t: 'N', a: 0, big: true }, { t: 'NE', a: 45 }, { t: 'E', a: 90, big: true }, { t: 'SE', a: 135 },\n        { t: 'S', a: 180, big: true }, { t: 'SW', a: 225 }, { t: 'W', a: 270, big: true }, { t: 'NW', a: 315 }\n      ]\n    }\n  },\n  watch: {\n    msg(m) {\n      if (!m || !m.payload || typeof m.payload.heading !== 'number') return\n      this.d = Object.assign({}, this.d, m.payload)\n      // unwrap so 359° → 1° turns 2°, not 358° the long way round\n      const delta = ((m.payload.heading - this.hdgShown) % 360 + 540) % 360 - 180\n      this.hdgShown += delta\n    }\n  },\n  computed: {\n    // live boom angle, or the last good one (drawn grey) when NiclaBoom is offline\n    boomLive() { return typeof this.d.boom === 'number' },\n    boomVal() { return this.boomLive ? this.d.boom : this.d.boomLast },\n    hasBoom() { return typeof this.boomVal === 'number' },\n    rad() { return (this.hasBoom ? this.boomVal : 0) * Math.PI / 180 },\n    // + boom = out to starboard (right side when the bow points up)\n    boomX() { return this.BOOM_LEN * Math.sin(this.rad) },\n    boomY() { return this.MAST_Y + this.BOOM_LEN * Math.cos(this.rad) },\n    sailPath() {\n      // gentle curve from mast to boom end, bulging away from the wind side\n      const mx = this.boomX / 2, my = (this.MAST_Y + this.boomY) / 2\n      const nx = Math.cos(this.rad), ny = -Math.sin(this.rad)\n      const bulge = 10 * (this.boomVal >= 0 ? 1 : -1)\n      return `M0,${this.MAST_Y} Q${mx + nx * bulge},${my + ny * bulge} ${this.boomX},${this.boomY}`\n    },\n    arcPath() {\n      const r = 28, a = this.rad\n      const x = r * Math.sin(a), y = this.MAST_Y + r * Math.cos(a)\n      const sweep = a >= 0 ? 0 : 1\n      return `M0,${this.MAST_Y + r} A${r},${r} 0 0 ${sweep} ${x},${y}`\n    }\n  },\n  methods: {\n    fmt(v, n) { return typeof v === 'number' && isFinite(v) ? v.toFixed(n) : '-' },\n    clamp(v, m) { return typeof v === 'number' ? Math.max(-m, Math.min(m, v)) : 0 },\n    side(v, pos, neg) { return typeof v !== 'number' || Math.abs(v) < 0.5 ? '' : (v > 0 ? pos : neg) },\n    compassPoint(h) {\n      if (typeof h !== 'number') return ''\n      const p = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW']\n      return p[Math.round(((h % 360) + 360) % 360 / 22.5) % 16]\n    },\n    cmd(topic) { this.send({ topic, payload: Date.now() }) }\n  }\n}\n</script>\n\n<style scoped>\n.bw { font-family: system-ui, -apple-system, Segoe UI, sans-serif; color: #102a43; background: #ffffff; border-radius: 10px; padding: 10px; }\n.top { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }\n.compassWrap { flex: 1 1 280px; max-width: 380px; text-align: center; }\n.compass { width: 100%; }\n.gauges { flex: 1 1 180px; display: flex; flex-direction: column; gap: 10px; min-width: 170px; }\n.gauge { background: #f4f8fb; border-radius: 8px; padding: 6px 8px 8px; text-align: center; }\n.gauge svg { width: 100%; max-height: 120px; }\n.cap { font-size: 14px; color: #334e68; }\n.cap b { font-size: 18px; color: #102a43; font-variant-numeric: tabular-nums; }\n.rose { fill: #f4f8fb; stroke: #9fb3c8; stroke-width: 2; }\n.tick { stroke: #9fb3c8; stroke-width: 1.5; }\n.tick.major { stroke: #334e68; stroke-width: 2.5; }\n.card { font-size: 11px; fill: #486581; text-anchor: middle; font-weight: 600; }\n.card.big { font-size: 17px; fill: #102a43; font-weight: 800; }\n.spin { transform-box: view-box; transform-origin: 0 0; transition: transform 0.25s linear; }\n.hull { fill: #ffffff; stroke: #102a43; stroke-width: 2.5; stroke-linejoin: round; }\n.centre { stroke: #bcccdc; stroke-width: 1; stroke-dasharray: 3 3; }\n.lubber { stroke: #d64545; stroke-width: 3; stroke-linecap: round; }\n.mast { fill: #102a43; }\n.boom { stroke: #e8590c; stroke-width: 4; stroke-linecap: round; }\n.boomEnd { fill: #e8590c; }\n.sail { fill: none; stroke: #f0b429; stroke-width: 2.5; stroke-dasharray: 1 0; opacity: 0.9; }\n.arc { fill: none; stroke: #e8590c; stroke-width: 1.5; stroke-dasharray: 3 2; }\n.hdgTxt { font-size: 16px; font-weight: 700; color: #102a43; }\n.scale { fill: none; stroke: #9fb3c8; stroke-width: 2; }\n.small { font-size: 10px; fill: #486581; text-anchor: middle; font-weight: 600; }\n.mastLine { stroke: #102a43; stroke-width: 2.5; stroke-linecap: round; }\n.water { stroke: #3e8ed0; stroke-width: 2; stroke-dasharray: 6 4; }\n.held { opacity: 0.35; }\n.heldTile b, .heldTile small { color: #829ab1; }\n.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; margin-top: 8px; }\n.tiles > div { background: #f4f8fb; border-radius: 8px; padding: 6px 2px; }\n.tiles b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }\n.tiles small { color: #486581; font-size: 12px; }\n.foot { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 8px; }\n.grow { flex: 1; }\n.chip { padding: 3px 9px; border-radius: 12px; font-size: 12px; font-weight: 600; }\n.ok { background: #d3f9d8; color: #1e6b30; }\n.bad { background: #ffe3e3; color: #a61e1e; }\n.warn { background: #fff3bf; color: #7a5200; }\nbutton { border: 1px solid #334e68; background: #334e68; color: #fff; border-radius: 6px; padding: 5px 10px; font-size: 13px; cursor: pointer; }\nbutton.ghost { background: #fff; color: #334e68; }\n</style>\n",
+    "storeOutMessages": true,
+    "passthru": false,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "x": 690,
+    "y": 120,
+    "wires": [
+      [
+        "bw_fn"
+      ]
+    ]
+  },
+  {
+    "id": "bw_dbg",
+    "type": "debug",
+    "z": "bw_tab",
+    "name": "widget data",
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 690,
+    "y": 180,
+    "wires": []
+  },
+  {
+    "id": "bw_broker",
+    "type": "mqtt-broker",
+    "name": "Pi Mosquitto",
+    "broker": "localhost",
+    "port": "1883",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true
+  },
+  {
+    "id": "bw_base",
+    "type": "ui-base",
+    "name": "Sail Coach",
+    "path": "/dashboard",
+    "appIcon": "",
+    "includeClientData": true,
+    "acceptsClientConfig": [
+      "ui-notification",
+      "ui-control"
+    ],
+    "showPathInSidebar": false,
+    "navigationStyle": "default",
+    "titleBarStyle": "default"
+  },
+  {
+    "id": "bw_theme",
+    "type": "ui-theme",
+    "name": "Boat theme",
+    "colors": {
+      "surface": "#102a43",
+      "primary": "#1f6feb",
+      "bgPage": "#e8eef3",
+      "groupBg": "#ffffff",
+      "groupOutline": "#cccccc"
+    },
+    "sizes": {
+      "density": "default",
+      "pagePadding": "12px",
+      "groupGap": "12px",
+      "groupBorderRadius": "6px",
+      "widgetGap": "12px"
+    }
+  },
+  {
+    "id": "bw_page",
+    "type": "ui-page",
+    "name": "Boat attitude",
+    "ui": "bw_base",
+    "path": "/boat",
+    "icon": "sail-boat",
+    "layout": "grid",
+    "theme": "bw_theme",
+    "breakpoints": [
+      {
+        "name": "Default",
+        "px": "0",
+        "cols": "3"
+      },
+      {
+        "name": "Tablet",
+        "px": "576",
+        "cols": "6"
+      },
+      {
+        "name": "Small Desktop",
+        "px": "768",
+        "cols": "9"
+      },
+      {
+        "name": "Desktop",
+        "px": "1024",
+        "cols": "12"
+      }
+    ],
+    "order": 1,
+    "className": "",
+    "visible": "true",
+    "disabled": "false"
+  },
+  {
+    "id": "bw_group",
+    "type": "ui-group",
+    "name": "Boat + boom",
+    "page": "bw_page",
+    "width": "12",
+    "height": "1",
+    "order": 1,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  }
+]

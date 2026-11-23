@@ -1,0 +1,15 @@
+# Node-RED runtime state and credentials
+flows*.cred.json
+*.credentials.json
+context/
+.node-red/
+
+# Local environment and secret files
+.env
+.env.*
+!.env.example
+
+# Local logs and editor/system files
+*.log
+.DS_Store
+Thumbs.db

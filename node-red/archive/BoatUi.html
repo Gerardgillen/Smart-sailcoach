@@ -1,0 +1,215 @@
+<template>
+  <div class="bw">
+    <div class="top">
+      <!-- ───── Compass + top view of boat + boom ───── -->
+      <div class="compassWrap">
+      <svg viewBox="-130 -130 260 260" class="compass" role="img" aria-label="Boat heading and boom angle">
+        <circle r="122" class="rose"/>
+        <g v-for="a in ticks" :key="'t'+a" :transform="'rotate(' + a + ')'">
+          <line :y1="-122" :y2="a % 90 === 0 ? -106 : (a % 30 === 0 ? -111 : -116)"
+                :class="a % 90 === 0 ? 'tick major' : 'tick'"/>
+        </g>
+        <g v-for="c in cardinals" :key="c.t" :transform="'rotate(' + c.a + ') translate(0,' + (c.big ? -92 : -96) + ') rotate(' + (-c.a) + ')'">
+          <text :class="c.big ? 'card big' : 'card'" dy="0.35em">{{ c.t }}</text>
+        </g>
+
+        <!-- boat, rotated to heading -->
+        <g class="spin" :style="{ transform: 'rotate(' + hdgShown + 'deg)' }">
+          <line y1="-68" y2="-84" class="lubber"/>
+          <path d="M0,-64 C22,-34 24,18 16,52 L-16,52 C-24,18 -22,-34 0,-64 Z" class="hull"/>
+          <line y1="-16" y2="58" class="centre"/>
+          <!-- boom + sail -->
+          <g v-if="boomValid">
+            <path :d="arcPath" class="arc"/>
+            <path :d="sailPath" class="sail"/>
+            <line :x1="0" :y1="MAST_Y" :x2="boomX" :y2="boomY" class="boom"/>
+            <circle :cx="boomX" :cy="boomY" r="3.5" class="boomEnd"/>
+          </g>
+          <circle :cy="MAST_Y" r="4.5" class="mast"/>
+        </g>
+      </svg>
+      <div class="hdgTxt">Heading {{ fmt(d.heading, 0) }}° {{ compassPoint(d.heading) }}</div>
+      </div>
+
+      <!-- ───── Heel (stern view) and pitch (side view) ───── -->
+      <div class="gauges">
+        <div class="gauge">
+          <svg viewBox="-75 -66 150 84" role="img" aria-label="Heel">
+            <path d="M-56,0 A56,56 0 0 1 56,0" class="scale"/>
+            <g v-for="a in [-40,-30,-20,-10,0,10,20,30,40]" :key="'h'+a" :transform="'rotate(' + a + ')'">
+              <line y1="-56" :y2="a === 0 ? -48 : -51" class="tick"/>
+            </g>
+            <text x="-62" y="12" class="small">P</text><text x="62" y="12" class="small">S</text>
+            <g class="spin" :style="{ transform: 'rotate(' + clamp(d.heel, 60) + 'deg)' }">
+              <line y1="4" y2="-50" class="mastLine"/>
+              <path d="M-26,0 L26,0 L18,12 Q0,18 -18,12 Z" class="hull"/>
+            </g>
+          </svg>
+          <div class="cap"><b>{{ fmt(Math.abs(d.heel), 0) }}°</b> heel {{ side(d.heel, 'stbd', 'port') }}</div>
+        </div>
+        <div class="gauge">
+          <svg viewBox="-75 -46 150 64" role="img" aria-label="Pitch">
+            <line x1="-66" x2="66" y1="0" y2="0" class="water"/>
+            <g class="spin" :style="{ transform: 'rotate(' + (-clamp(d.pitch, 30)) + 'deg)' }">
+              <path d="M-50,-6 L54,-6 Q46,8 34,10 L-46,10 Z" class="hull"/>
+              <line x1="4" y1="-6" x2="4" y2="-40" class="mastLine"/>
+            </g>
+            <text x="62" y="16" class="small">bow</text>
+          </svg>
+          <div class="cap"><b>{{ fmt(Math.abs(d.pitch), 0) }}°</b> {{ side(d.pitch, 'bow up', 'bow down') }}</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ───── Numbers ───── -->
+    <div class="tiles">
+      <div><b>{{ fmt(d.heading, 0) }}°</b><small>heading {{ compassPoint(d.heading) }}</small></div>
+      <div><b>{{ fmt(d.heel, 0) }}°</b><small>heel (roll)</small></div>
+      <div><b>{{ fmt(d.pitch, 0) }}°</b><small>pitch</small></div>
+      <div><b>{{ boomValid ? fmt(Math.abs(d.boom), 0) + '°' : '-' }}</b><small>boom {{ boomValid ? side(d.boom, 'stbd', 'port') : '' }}</small></div>
+    </div>
+
+    <div class="foot">
+      <span :class="['chip', d.boatOk ? 'ok' : 'bad']">NiclaMain {{ d.boatOk ? 'online' : 'offline' }}</span>
+      <span :class="['chip', d.boomOk ? 'ok' : 'bad']">NiclaBoom {{ d.boomOk ? 'online' : 'offline' }}</span>
+      <span v-if="!d.boomTared" class="chip warn">boom not tared</span>
+      <span class="grow"></span>
+      <button @click="cmd('tare_boom')" title="Hold the boom on the centreline, then press">Tare boom</button>
+      <button @click="cmd('level_boat')" title="Boat sitting level, then press">Level boat</button>
+      <button @click="cmd('reset')" class="ghost">Reset</button>
+    </div>
+  </div>
+</template>
+
+<script>
+export default {
+  data() {
+    return {
+      MAST_Y: -16, BOOM_LEN: 66,
+      d: { heading: 0, heel: 0, pitch: 0, boom: null, boatOk: false, boomOk: false, boomTared: false },
+      hdgShown: 0,
+      ticks: Array.from({ length: 36 }, (_, i) => i * 10),
+      cardinals: [
+        { t: 'N', a: 0, big: true }, { t: 'NE', a: 45 }, { t: 'E', a: 90, big: true }, { t: 'SE', a: 135 },
+        { t: 'S', a: 180, big: true }, { t: 'SW', a: 225 }, { t: 'W', a: 270, big: true }, { t: 'NW', a: 315 }
+      ]
+    }
+  },
+  watch: {
+    msg: {
+      immediate: true,
+      handler(m) {
+        this.updateMessage(m)
+      }
+    }
+  },
+  mounted() {
+    if (this.msg) this.updateMessage(this.msg)
+  },
+  computed: {
+    boomValid() { return typeof this.d.boom === 'number' },
+    rad() { return (this.boomValid ? this.d.boom : 0) * Math.PI / 180 },
+    // + boom = out to starboard (right side when the bow points up)
+    boomX() { return this.BOOM_LEN * Math.sin(this.rad) },
+    boomY() { return this.MAST_Y + this.BOOM_LEN * Math.cos(this.rad) },
+    sailPath() {
+      // gentle curve from mast to boom end, bulging away from the wind side
+      const mx = this.boomX / 2, my = (this.MAST_Y + this.boomY) / 2
+      const nx = Math.cos(this.rad), ny = -Math.sin(this.rad)
+      const bulge = 10 * (this.d.boom >= 0 ? 1 : -1)
+      return `M0,${this.MAST_Y} Q${mx + nx * bulge},${my + ny * bulge} ${this.boomX},${this.boomY}`
+    },
+    arcPath() {
+      const r = 28, a = this.rad
+      const x = r * Math.sin(a), y = this.MAST_Y + r * Math.cos(a)
+      const sweep = a >= 0 ? 0 : 1
+      return `M0,${this.MAST_Y + r} A${r},${r} 0 0 ${sweep} ${x},${y}`
+    }
+  },
+  methods: {
+    updateMessage(m) {
+      if (!m) return
+      let p = m.payload
+      if (Array.isArray(p)) p = p[0]
+      if (!p || typeof p !== 'object') return
+
+      const numberOrNull = v => {
+        if (v === null) return null
+        const n = Number(v)
+        return Number.isFinite(n) ? n : null
+      }
+      const next = {}
+      for (const key of ['heading', 'heel', 'pitch', 'boom', 'boomLast']) {
+        if (Object.prototype.hasOwnProperty.call(p, key)) {
+          next[key] = numberOrNull(p[key])
+        }
+      }
+      for (const key of ['boatOk', 'boomOk', 'boomTared']) {
+        if (Object.prototype.hasOwnProperty.call(p, key)) {
+          next[key] = Boolean(p[key])
+        }
+      }
+
+      this.d = Object.assign({}, this.d, next)
+
+      if (typeof next.heading === 'number') {
+        // unwrap so 359° → 1° turns 2°, not 358° the long way round
+        const delta = ((next.heading - this.hdgShown) % 360 + 540) % 360 - 180
+        this.hdgShown += delta
+      }
+    },
+    fmt(v, n) { return typeof v === 'number' && isFinite(v) ? v.toFixed(n) : '-' },
+    clamp(v, m) { return typeof v === 'number' ? Math.max(-m, Math.min(m, v)) : 0 },
+    side(v, pos, neg) { return typeof v !== 'number' || Math.abs(v) < 0.5 ? '' : (v > 0 ? pos : neg) },
+    compassPoint(h) {
+      if (typeof h !== 'number') return ''
+      const p = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW']
+      return p[Math.round(((h % 360) + 360) % 360 / 22.5) % 16]
+    },
+    cmd(topic) { this.send({ topic, payload: Date.now() }) }
+  }
+}
+</script>
+
+<style scoped>
+.bw { font-family: system-ui, -apple-system, Segoe UI, sans-serif; color: #102a43; background: #ffffff; border-radius: 10px; padding: 10px; }
+.top { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.compassWrap { flex: 1 1 280px; max-width: 380px; text-align: center; }
+.compass { width: 100%; }
+.gauges { flex: 1 1 180px; display: flex; flex-direction: column; gap: 10px; min-width: 170px; }
+.gauge { background: #f4f8fb; border-radius: 8px; padding: 6px 8px 8px; text-align: center; }
+.gauge svg { width: 100%; max-height: 120px; }
+.cap { font-size: 14px; color: #334e68; }
+.cap b { font-size: 18px; color: #102a43; font-variant-numeric: tabular-nums; }
+.rose { fill: #f4f8fb; stroke: #9fb3c8; stroke-width: 2; }
+.tick { stroke: #9fb3c8; stroke-width: 1.5; }
+.tick.major { stroke: #334e68; stroke-width: 2.5; }
+.card { font-size: 11px; fill: #486581; text-anchor: middle; font-weight: 600; }
+.card.big { font-size: 17px; fill: #102a43; font-weight: 800; }
+.spin { transform-box: view-box; transform-origin: 0 0; transition: transform 0.25s linear; }
+.hull { fill: #ffffff; stroke: #102a43; stroke-width: 2.5; stroke-linejoin: round; }
+.centre { stroke: #bcccdc; stroke-width: 1; stroke-dasharray: 3 3; }
+.lubber { stroke: #d64545; stroke-width: 3; stroke-linecap: round; }
+.mast { fill: #102a43; }
+.boom { stroke: #e8590c; stroke-width: 4; stroke-linecap: round; }
+.boomEnd { fill: #e8590c; }
+.sail { fill: none; stroke: #f0b429; stroke-width: 2.5; stroke-dasharray: 1 0; opacity: 0.9; }
+.arc { fill: none; stroke: #e8590c; stroke-width: 1.5; stroke-dasharray: 3 2; }
+.hdgTxt { font-size: 16px; font-weight: 700; color: #102a43; }
+.scale { fill: none; stroke: #9fb3c8; stroke-width: 2; }
+.small { font-size: 10px; fill: #486581; text-anchor: middle; font-weight: 600; }
+.mastLine { stroke: #102a43; stroke-width: 2.5; stroke-linecap: round; }
+.water { stroke: #3e8ed0; stroke-width: 2; stroke-dasharray: 6 4; }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; margin-top: 8px; }
+.tiles > div { background: #f4f8fb; border-radius: 8px; padding: 6px 2px; }
+.tiles b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.tiles small { color: #486581; font-size: 12px; }
+.foot { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.grow { flex: 1; }
+.chip { padding: 3px 9px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+.ok { background: #d3f9d8; color: #1e6b30; }
+.bad { background: #ffe3e3; color: #a61e1e; }
+.warn { background: #fff3bf; color: #7a5200; }
+button { border: 1px solid #334e68; background: #334e68; color: #fff; border-radius: 6px; padding: 5px 10px; font-size: 13px; cursor: pointer; }
+button.ghost { background: #fff; color: #334e68; }
+</style>
