@@ -32,13 +32,9 @@
 #include <Wire.h>
 
 // ── Wi-Fi credentials ────────────────────────────────────────────
-// Tip: move these into a git-ignored "secrets.h" before pushing to GitHub.
-#define PROD_WIFI_SSID     "SMART-PRD-ENG"
-#define PROD_WIFI_PASSWORD "REDACTED_WIFI_PASSWORD"
-#define TEST_WIFI_SSID     "Gillan"
-#define TEST_WIFI_PASSWORD "REDACTED_WIFI_PASSWORD"
-#define HOTSPOT_SSID "Galaxy S22 DDDD"
-#define HOTSPOT_PASSWORD "REDACTED_WIFI_PASSWORD"
+// SSIDs and passwords live in include/secrets.h, which git ignores.
+// Copy include/secrets.example.h to include/secrets.h and fill it in.
+#include "secrets.h"
 
 struct WifiCredential {
   const char *ssid;

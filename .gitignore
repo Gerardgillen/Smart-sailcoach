@@ -1,0 +1,12 @@
+# Build output
+.pio/
+compile_commands.json
+.vscode/c_cpp_properties.json
+.vscode/launch.json
+.vscode/ipch
+__pycache__/
+
+# Secrets: never commit these
+**/include/secrets.h
+.env
+KEY_API.txt
