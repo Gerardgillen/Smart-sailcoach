@@ -1,0 +1,988 @@
+[
+    {
+        "id": "4808780c7bdb5d4f",
+        "type": "tab",
+        "label": "Boat attitude+boomV2",
+        "disabled": false,
+        "info": "True boom angle from NiclaMain + NiclaBoom quaternions"
+    },
+    {
+        "id": "495ae0b2d6e8bc7d",
+        "type": "influxdb out",
+        "z": "4808780c7bdb5d4f",
+        "influxdb": "7f16a18f9ad2a5a4",
+        "name": "data in",
+        "measurement": "Nical_01",
+        "precision": "",
+        "retentionPolicy": "",
+        "database": "database",
+        "precisionV18FluxV20": "ms",
+        "retentionPolicyV18Flux": "",
+        "org": "sailcoach",
+        "bucket": "Smart_Boat_Bucket",
+        "x": 1170,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "6a6e75050acfdabb",
+        "type": "ui-template",
+        "z": "4808780c7bdb5d4f",
+        "group": "f24daedb4c1228ca",
+        "page": "",
+        "ui": "",
+        "name": "boat map",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "head": "",
+        "format": "<template>\n    <div>\n        <p v-if=\"error\" style=\"color: #c62828\">{{ error }}</p>\n        <div ref=\"boatMap\" class=\"sailcoach-leaflet-map\"></div>\n    </div>\n</template>\n\n<script>\n    export default {\n  data() {\n    return { error: \"\" };\n  },\n  async mounted() {\n    // Keep Leaflet instances outside Vue's reactive data.\n    this.mapState = { map: null, marker: null, trail: null,\n      points: [], observer: null, disposed: false };\n    try {\n      const L = await this.loadLeaflet();\n      const s = this.mapState;\n      if (s.disposed) return;\n      s.map = L.map(this.$refs.boatMap).setView([53.3045, -6.115], 14);\n      L.tileLayer(\"https://tile.openstreetmap.org/{z}/{x}/{y}.png\", {\n        maxZoom: 19,\n        attribution: '&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors'\n      }).addTo(s.map);\n      s.trail = L.polyline([], { color: \"#1976d2\", weight: 3 }).addTo(s.map);\n      s.observer = new ResizeObserver(() => {\n        if (!s.disposed) s.map.invalidateSize({ pan: false });\n      });\n      s.observer.observe(this.$refs.boatMap);\n      this.updatePosition(this.msg);\n    } catch (err) {\n      if (!this.mapState.disposed) this.error = err.message;\n    }\n  },\n  watch: {\n    msg(message) { this.updatePosition(message); }\n  },\n  unmounted() {\n    const s = this.mapState;\n    if (!s) return;\n    s.disposed = true;\n    s.observer?.disconnect();\n    s.map?.remove();\n  },\n  methods: {\n    loadLeaflet() {\n      if (typeof window.Leaflet?.map === \"function\") {\n        return Promise.resolve(window.Leaflet);\n      }\n      // Share one loading promise between copies of this widget.\n      if (!window.sailcoachLeafletPromise) {\n        const cssReady = new Promise((resolve, reject) => {\n          const css = document.createElement(\"link\");\n          css.rel = \"stylesheet\";\n          css.href = \"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\";\n          css.onload = resolve;\n          css.onerror = () => reject(new Error(\"Leaflet CSS failed to load. Check internet access.\"));\n          document.head.appendChild(css);\n        });\n        const jsReady = new Promise((resolve, reject) => {\n          const js = document.createElement(\"script\");\n          js.src = \"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\";\n          js.onload = () => {\n            // Restore any previous window.L and save our own Leaflet alias.\n            window.Leaflet = window.L.noConflict();\n            resolve(window.Leaflet);\n          };\n          js.onerror = () => reject(new Error(\"Leaflet JavaScript failed to load. Check internet access.\"));\n          document.head.appendChild(js);\n        });\n        window.sailcoachLeafletPromise = Promise.all([cssReady, jsReady])\n          .then((results) => results[1])\n          .catch((err) => { window.sailcoachLeafletPromise = null; throw err; });\n      }\n      return window.sailcoachLeafletPromise;\n    },\n    updatePosition(message) {\n      const s = this.mapState;\n      if (!s?.map || s.disposed) return;\n      const p = message?.payload;\n      if (!p || typeof p !== \"object\" || Array.isArray(p)) return;\n      if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon)) return;\n      if (p.lat < -90 || p.lat > 90 || p.lon < -180 || p.lon > 180) return;\n      const L = window.Leaflet;\n      const position = [p.lat, p.lon];\n      if (!s.marker) {\n        s.marker = L.circleMarker(position, {\n          radius: 8, color: \"#0d47a1\", fillColor: \"#2196f3\", fillOpacity: 1\n        }).addTo(s.map);\n        s.map.setView(position, 15);\n      } else {\n        s.marker.setLatLng(position);\n      }\n      const label = document.createElement(\"span\");\n      const boat = p.boat || message.topic?.split(\"/\")[2] || \"Boat 1\";\n      label.textContent = Number.isFinite(p.sog)\n        ? `${boat}: ${p.sog.toFixed(1)} kn (SOG)` : String(boat);\n      if (s.marker.getTooltip()) s.marker.setTooltipContent(label);\n      else s.marker.bindTooltip(label);\n      const last = s.points[s.points.length - 1];\n      if (!last || last[0] !== p.lat || last[1] !== p.lon) {\n        s.points.push(position);\n        if (s.points.length > 300) s.points.shift();\n        s.trail.setLatLngs(s.points);\n      }\n    }\n  }\n};\n</script>\n\n<style>\n    .sailcoach-leaflet-map {\n        height: 450px;\n        width: 100%;\n        border-radius: 8px;\n        isolation: isolate;\n    }\n</style>",
+        "storeOutMessages": true,
+        "passthru": true,
+        "resendOnRefresh": true,
+        "templateScope": "local",
+        "className": "",
+        "x": 1820,
+        "y": 180,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "8d63902e4085a1cc",
+        "type": "mqtt in",
+        "z": "4808780c7bdb5d4f",
+        "name": "",
+        "topic": "GPSSimData",
+        "qos": "2",
+        "datatype": "auto-detect",
+        "broker": "253c0c36317957cf",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 1490,
+        "y": 160,
+        "wires": [
+            [
+                "6a6e75050acfdabb"
+            ]
+        ]
+    },
+    {
+        "id": "2c0b5c6fb0b8498d",
+        "type": "mqtt in",
+        "z": "4808780c7bdb5d4f",
+        "name": "nicla/01/orientation",
+        "topic": "nicla/01/orientation",
+        "qos": "0",
+        "datatype": "json",
+        "broker": "253c0c36317957cf",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 410,
+        "y": 60,
+        "wires": [
+            [
+                "c659a37b9ec17aef"
+            ]
+        ]
+    },
+    {
+        "id": "7ce886a15536f8d2",
+        "type": "mqtt in",
+        "z": "4808780c7bdb5d4f",
+        "name": "nicla/01/boom",
+        "topic": "nicla/01/boom",
+        "qos": "0",
+        "datatype": "json",
+        "broker": "253c0c36317957cf",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 410,
+        "y": 120,
+        "wires": [
+            [
+                "c659a37b9ec17aef"
+            ]
+        ]
+    },
+    {
+        "id": "6c9f241c66994663",
+        "type": "mqtt in",
+        "z": "4808780c7bdb5d4f",
+        "name": "nicla/01/status",
+        "topic": "nicla/01/status",
+        "qos": "0",
+        "datatype": "json",
+        "broker": "253c0c36317957cf",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 410,
+        "y": 180,
+        "wires": [
+            [
+                "c659a37b9ec17aef"
+            ]
+        ]
+    },
+    {
+        "id": "c659a37b9ec17aef",
+        "type": "function",
+        "z": "4808780c7bdb5d4f",
+        "name": "True boom angle",
+        "func": "// ─────────────────────────────────────────────────────────────────\n//  Node-RED function: \"True boom angle\"\n//\n//  Inputs (wire all of these into this node):\n//    topic nicla/01/orientation  payload {qw,qx,qy,qz,...}  ← boat Nicla\n//    topic nicla/01/boom         payload {qw,qx,qy,qz,...}  ← boom Nicla\n//    topic nicla/01/status       payload {...}               ← link health\n//    topic \"tare_boom\"   → boom is on the centreline NOW (store zero)\n//    topic \"level_boat\"  → boat is sitting level NOW (store heel/pitch zero)\n//    topic \"reset\"       → clear both calibrations\n//\n//  Output: msg.payload = { heading, roll, pitch, boom, ... } for the widget\n// ─────────────────────────────────────────────────────────────────\n\n// ── Settings you may need to change after the bench test ─────────\nconst FORWARD_AXIS = 'x';  // which NiclaMain axis points to the bow: 'x','-x','y','-y'\nconst HEADING_OFFSET = 0;    // deg added to heading (mounting error / declination; Kinsale ≈ -3)\nconst BOOM_SIGN = 1;    // set to -1 if boom-to-starboard shows as negative\nconst HEEL_SIGN = 1;    // set to -1 if heeling to starboard shows as negative\nconst PITCH_SIGN = 1;    // set to -1 if bow-up shows as negative\nconst STALE_MS = 3000; // sensor counts as offline after this long\nconst MAX_PAIR_MS = 250;  // maximum timestamp gap between boat and boom samples\nconst SAMPLE_LIMIT = 25;   // short history used to match sensor timestamps\n\n// ── Quaternion maths (w,x,y,z) ───────────────────────────────────\nconst mul = (a, b) => ({\n    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,\n    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,\n    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,\n    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w\n});\nconst conj = q => ({ w: q.w, x: -q.x, y: -q.y, z: -q.z });\nconst norm = q => {\n    const n = Math.hypot(q.w, q.x, q.y, q.z) || 1;\n    return { w: q.w / n, x: q.x / n, y: q.y / n, z: q.z / n };\n};\nconst rotate = (q, v) => {\n    const r = mul(mul(q, { w: 0, ...v }), conj(q));\n    return { x: r.x, y: r.y, z: r.z };\n};\nconst wrap180 = a => ((a % 360) + 540) % 360 - 180;\nconst wrap360 = a => ((a % 360) + 360) % 360;\nconst DEG = 180 / Math.PI;\nconst AXES = { x: { x: 1, y: 0, z: 0 }, '-x': { x: -1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 }, '-y': { x: 0, y: -1, z: 0 } };\nconst UP = { x: 0, y: 0, z: 1 };\nconst cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });\nconst toQ = p => (p && [p.qw, p.qx, p.qy, p.qz].every(Number.isFinite))\n    ? norm({ w: p.qw, x: p.qx, y: p.qy, z: p.qz }) : null;\n\n// ── Store incoming data ──────────────────────────────────────────\nconst now = Date.now();\nconst st = context.get('st') || {\n    boat: null, boom: null, tBoat: 0, tBoom: 0,\n    boatMs: null, boomMs: null, boatSamples: [], boomSamples: [],\n    link: null, lastBoom: null\n};\nconst cal = flow.get('boomCal') || { tare: null, heel0: 0, pitch0: 0 };\nconst topic = msg.topic || '';\nconst payloadMs = Number.isFinite(msg.payload && msg.payload.ms) ? msg.payload.ms : null;\nconst sampleMs = payloadMs === null ? now : payloadMs;\nconst addSample = (samples, q, ms) => {\n    if (!q) return samples;\n    const next = samples.concat([{ q, ms }]);\n    return next.slice(-SAMPLE_LIMIT);\n};\n\nif (topic.endsWith('/orientation')) {\n    st.boat = toQ(msg.payload); st.tBoat = now; st.boatMs = sampleMs;\n    st.boatSamples = addSample(st.boatSamples || [], st.boat, sampleMs);\n}\nelse if (topic.endsWith('/boom')) {\n    st.boom = toQ(msg.payload); st.tBoom = now; st.boomMs = sampleMs;\n    st.boomSamples = addSample(st.boomSamples || [], st.boom, sampleMs);\n}\nelse if (topic.endsWith('/status')) { st.link = msg.payload; context.set('st', st); return null; }\ncontext.set('st', st);\n\n// ── Attitude of the boat (heading / heel / pitch) ────────────────\nfunction attitude(qb) {\n    const fwdS = AXES[FORWARD_AXIS] || AXES.x;   // bow axis in sensor frame\n    const stbdS = cross(fwdS, UP);                // starboard axis in sensor frame\n    const f = rotate(qb, fwdS);                   // bow direction in world (ENU)\n    const s = rotate(qb, stbdS);\n    return {\n        heading: wrap360(Math.atan2(f.x, f.y) * DEG + HEADING_OFFSET), // 0=N, 90=E\n        pitch: PITCH_SIGN * Math.asin(Math.max(-1, Math.min(1, f.z))) * DEG, // + = bow up\n        heel: HEEL_SIGN * -Math.asin(Math.max(-1, Math.min(1, s.z))) * DEG  // + = to stbd\n    };\n}\n\n// ── True boom angle ──────────────────────────────────────────────\n// rel = boom orientation expressed in the BOAT's frame (removes heading,\n// heel and pitch). After the tare, rel * conj(tare) is a pure rotation\n// about the mast; its twist about the boat's \"up\" axis is the boom angle.\nfunction relBoom(qb, qm) { return mul(conj(qb), qm); }\nfunction boomAngle(qb, qm, tare) {\n    let d = relBoom(qb, qm);\n    if (tare) d = mul(d, conj(tare));\n    // Extract the twist about the boat's up/mast axis without treating\n    // pitch and roll components as part of the boom angle.\n    const twistNorm = Math.hypot(d.w, d.x, d.y);\n    const signedTwistNorm = Math.sign(d.w || 1) * twistNorm;\n    return wrap180(2 * Math.atan2(d.z, signedTwistNorm) * DEG);\n}\nfunction pairedBoom(boatMs) {\n    const samples = st.boomSamples || [];\n    let best = null;\n    let bestGap = Infinity;\n    for (const sample of samples) {\n        const gap = Math.abs(sample.ms - boatMs);\n        if (gap < bestGap) { best = sample; bestGap = gap; }\n    }\n    return best && bestGap <= MAX_PAIR_MS ? best : null;\n}\n\n// ── Calibration commands ─────────────────────────────────────────\nif (topic === 'tare_boom') {\n    const tareBoom = st.boatMs === null ? null : pairedBoom(st.boatMs);\n    if (!st.boat || !tareBoom || now - st.tBoom > STALE_MS || now - st.tBoat > STALE_MS) {\n        node.warn('Tare needs LIVE data from BOTH Niclas'); return null;\n    }\n    cal.tare = relBoom(st.boat, tareBoom.q);\n    flow.set('boomCal', cal);\n    node.status({ fill: 'green', shape: 'dot', text: 'boom tared' });\n} else if (topic === 'level_boat') {\n    if (!st.boat) { node.warn('Level needs NiclaMain data'); return null; }\n    const a = attitude(st.boat);\n    cal.heel0 = a.heel; cal.pitch0 = a.pitch;\n    flow.set('boomCal', cal);\n    node.status({ fill: 'green', shape: 'dot', text: 'boat levelled' });\n} else if (topic === 'reset') {\n    flow.set('boomCal', { tare: null, heel0: 0, pitch0: 0 });\n    node.status({ fill: 'yellow', shape: 'ring', text: 'calibration cleared' });\n    return null;\n}\n\n// Only send to the widget when the boat sample (or a command) arrives,\n// so the UI updates at the boat-sensor rate and not twice as often.\nif (!st.boat || topic.endsWith('/boom')) return null;\n\nconst a = attitude(st.boat);\nconst boatOk = now - st.tBoat < STALE_MS;\nconst paired = st.boatMs === null ? null : pairedBoom(st.boatMs);\nconst boomOk = !!paired && now - st.tBoom < STALE_MS;\n// Only calculate the boom angle while NiclaBoom data is LIVE. If it goes\n// quiet (unplugged, out of range) the old boom quaternion is no longer true,\n// and comparing it with a boat that is still moving gives a nonsense angle.\n// Instead: boom = null, and boomLast holds the last good value for display.\nlet boom = null;\nif (boomOk) {\n    boom = BOOM_SIGN * boomAngle(st.boat, paired.q, cal.tare);\n    st.lastBoom = boom;\n    context.set('st', st);\n}\n\nmsg.payload = {\n    heading: +a.heading.toFixed(1),\n    heel: +(a.heel - cal.heel0).toFixed(1),\n    pitch: +(a.pitch - cal.pitch0).toFixed(1),\n    boom: boom === null ? null : +boom.toFixed(1),      // null = no live boom data\n    boomLast: st.lastBoom === null ? null : +st.lastBoom.toFixed(1),\n    boomTared: !!cal.tare,\n    boatOk, boomOk,\n    link: st.link\n};\nnode.status({\n    fill: boomOk ? 'green' : 'red', shape: 'dot',\n    text: `hdg ${msg.payload.heading}  boom ${boom === null ? 'NO DATA' : msg.payload.boom}${cal.tare ? '' : ' (not tared)'}`\n});\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 690,
+        "y": 120,
+        "wires": [
+            [
+                "d24edd04a033a73d",
+                "4e388d2ab0e5668a",
+                "1ae39a943566811f"
+            ]
+        ]
+    },
+    {
+        "id": "d24edd04a033a73d",
+        "type": "ui-template",
+        "z": "4808780c7bdb5d4f",
+        "group": "bw_group",
+        "page": "",
+        "ui": "",
+        "name": "Boat widget",
+        "order": 3,
+        "width": "12",
+        "height": "0",
+        "head": "",
+        "format": "<template>\n  <div class=\"bw\">\n    <div class=\"top\">\n      <!-- ───── Compass + top view of boat + boom ───── -->\n      <div class=\"compassWrap\">\n      <svg viewBox=\"-130 -130 260 260\" class=\"compass\" role=\"img\" aria-label=\"Boat heading and boom angle\">\n        <circle r=\"122\" class=\"rose\"/>\n        <g v-for=\"a in ticks\" :key=\"'t'+a\" :transform=\"'rotate(' + a + ')'\">\n          <line :y1=\"-122\" :y2=\"a % 90 === 0 ? -106 : (a % 30 === 0 ? -111 : -116)\"\n                :class=\"a % 90 === 0 ? 'tick major' : 'tick'\"/>\n        </g>\n        <g v-for=\"c in cardinals\" :key=\"c.t\" :transform=\"'rotate(' + c.a + ') translate(0,' + (c.big ? -92 : -96) + ') rotate(' + (-c.a) + ')'\">\n          <text :class=\"c.big ? 'card big' : 'card'\" dy=\"0.35em\">{{ c.t }}</text>\n        </g>\n\n        <!-- boat, rotated to heading -->\n        <g class=\"spin\" :style=\"{ transform: 'rotate(' + hdgShown + 'deg)' }\">\n          <line y1=\"-68\" y2=\"-84\" class=\"lubber\"/>\n          <path d=\"M0,-64 C22,-34 24,18 16,52 L-16,52 C-24,18 -22,-34 0,-64 Z\" class=\"hull\"/>\n          <line y1=\"-16\" y2=\"58\" class=\"centre\"/>\n          <!-- boom + sail -->\n          <g v-if=\"hasBoom\" :class=\"{ held: !boomLive }\">\n            <path :d=\"arcPath\" class=\"arc\"/>\n            <path :d=\"sailPath\" class=\"sail\"/>\n            <line :x1=\"0\" :y1=\"MAST_Y\" :x2=\"boomX\" :y2=\"boomY\" class=\"boom\"/>\n            <circle :cx=\"boomX\" :cy=\"boomY\" r=\"3.5\" class=\"boomEnd\"/>\n          </g>\n          <circle :cy=\"MAST_Y\" r=\"4.5\" class=\"mast\"/>\n        </g>\n      </svg>\n      <div class=\"hdgTxt\">Heading {{ fmt(d.heading, 0) }}° {{ compassPoint(d.heading) }}</div>\n      </div>\n\n      <!-- ───── Heel (stern view) and pitch (side view) ───── -->\n      <div class=\"gauges\">\n        <div class=\"gauge\">\n          <svg viewBox=\"-75 -66 150 84\" role=\"img\" aria-label=\"Heel\">\n            <path d=\"M-56,0 A56,56 0 0 1 56,0\" class=\"scale\"/>\n            <g v-for=\"a in [-40,-30,-20,-10,0,10,20,30,40]\" :key=\"'h'+a\" :transform=\"'rotate(' + a + ')'\">\n              <line y1=\"-56\" :y2=\"a === 0 ? -48 : -51\" class=\"tick\"/>\n            </g>\n            <text x=\"-62\" y=\"12\" class=\"small\">P</text><text x=\"62\" y=\"12\" class=\"small\">S</text>\n            <g class=\"spin\" :style=\"{ transform: 'rotate(' + clamp(d.heel, 60) + 'deg)' }\">\n              <line y1=\"4\" y2=\"-50\" class=\"mastLine\"/>\n              <path d=\"M-26,0 L26,0 L18,12 Q0,18 -18,12 Z\" class=\"hull\"/>\n            </g>\n          </svg>\n          <div class=\"cap\"><b>{{ fmt(Math.abs(d.heel), 0) }}°</b> heel {{ side(d.heel, 'stbd', 'port') }}</div>\n        </div>\n        <div class=\"gauge\">\n          <svg viewBox=\"-75 -46 150 64\" role=\"img\" aria-label=\"Pitch\">\n            <line x1=\"-66\" x2=\"66\" y1=\"0\" y2=\"0\" class=\"water\"/>\n            <g class=\"spin\" :style=\"{ transform: 'rotate(' + (-clamp(d.pitch, 30)) + 'deg)' }\">\n              <path d=\"M-50,-6 L54,-6 Q46,8 34,10 L-46,10 Z\" class=\"hull\"/>\n              <line x1=\"4\" y1=\"-6\" x2=\"4\" y2=\"-40\" class=\"mastLine\"/>\n            </g>\n            <text x=\"62\" y=\"16\" class=\"small\">bow</text>\n          </svg>\n          <div class=\"cap\"><b>{{ fmt(Math.abs(d.pitch), 0) }}°</b> {{ side(d.pitch, 'bow up', 'bow down') }}</div>\n        </div>\n      </div>\n    </div>\n\n    <!-- ───── Numbers ───── -->\n    <div class=\"tiles\">\n      <div><b>{{ fmt(d.heading, 0) }}°</b><small>heading {{ compassPoint(d.heading) }}</small></div>\n      <div><b>{{ fmt(d.heel, 0) }}°</b><small>heel (roll)</small></div>\n      <div><b>{{ fmt(d.pitch, 0) }}°</b><small>pitch</small></div>\n      <div :class=\"{ heldTile: hasBoom && !boomLive }\"><b>{{ hasBoom ? fmt(Math.abs(boomVal), 0) + '°' : '-' }}</b><small>boom {{ hasBoom ? side(boomVal, 'stbd', 'port') : '' }}{{ hasBoom && !boomLive ? ' (last, no data)' : '' }}</small></div>\n    </div>\n\n    <!-- ───── Diagnostics: what each board sees on its own ───── -->\n    <div class=\"diag\">\n      <div><small>NiclaMain compass</small><b>{{ fmt(g.boatCompass, 0) }}°</b><i>cal {{ g.accBoat ?? '-' }}/3</i></div>\n      <div><small>NiclaBoom compass</small><b>{{ fmt(g.boomCompass, 0) }}°</b><i>cal {{ g.accBoom ?? '-' }}/3</i></div>\n      <div class=\"main\"><small>Boom (gyro) - used</small><b>{{ fmt(g.boomGyro, 1) }}°</b><i>should stay put when the whole boat turns</i></div>\n      <div><small>Boom (compass only)</small><b>{{ fmt(g.boomFromCompass, 1) }}°</b><i>for comparison</i></div>\n    </div>\n    <div v-if=\"notice\" class=\"notice\">{{ notice }}</div>\n\n    <div class=\"foot\">\n      <span :class=\"['chip', d.boatOk ? 'ok' : 'bad']\">NiclaMain {{ d.boatOk ? 'online' : 'offline' }}</span>\n      <span :class=\"['chip', d.boomOk ? 'ok' : 'bad']\">NiclaBoom {{ d.boomOk ? 'online' : 'offline' }}</span>\n      <span v-if=\"!d.boomTared\" class=\"chip warn\">boom not tared</span>\n      <span class=\"grow\"></span>\n      <button @click=\"cmd('tare_boom')\" title=\"Hold the boom on the centreline, then press\">Tare boom</button>\n      <button @click=\"cmd('level_boat')\" title=\"Boat sitting level, then press\">Level boat</button>\n      <button @click=\"cmd('turn_test')\" class=\"ghost\" title=\"Boom fixed to the boat, turn the whole rig 90°+\">Turn test</button>\n      <button @click=\"cmd('reset')\" class=\"ghost\">Reset</button>\n    </div>\n  </div>\n</template>\n\n<script>\nexport default {\n  data() {\n    return {\n      MAST_Y: -16, BOOM_LEN: 66,\n      d: { heading: 0, heel: 0, pitch: 0, boom: null, boomLast: null, boatOk: false, boomOk: false, boomTared: false },\n      hdgShown: 0,\n      notice: '',\n      ticks: Array.from({ length: 36 }, (_, i) => i * 10),\n      cardinals: [\n        { t: 'N', a: 0, big: true }, { t: 'NE', a: 45 }, { t: 'E', a: 90, big: true }, { t: 'SE', a: 135 },\n        { t: 'S', a: 180, big: true }, { t: 'SW', a: 225 }, { t: 'W', a: 270, big: true }, { t: 'NW', a: 315 }\n      ]\n    }\n  },\n  watch: {\n    msg(m) {\n      if (!m || !m.payload || typeof m.payload.heading !== 'number') return\n      this.d = Object.assign({}, this.d, m.payload)\n      if (m.payload.notice) this.notice = m.payload.notice\n      // unwrap so 359° → 1° turns 2°, not 358° the long way round\n      const delta = ((m.payload.heading - this.hdgShown) % 360 + 540) % 360 - 180\n      this.hdgShown += delta\n    }\n  },\n  computed: {\n    // live boom angle, or the last good one (drawn grey) when NiclaBoom is offline\n    g() { return this.d.diag || {} },\n    boomLive() { return typeof this.d.boom === 'number' },\n    boomVal() { return this.boomLive ? this.d.boom : this.d.boomLast },\n    hasBoom() { return typeof this.boomVal === 'number' },\n    rad() { return (this.hasBoom ? this.boomVal : 0) * Math.PI / 180 },\n    // + boom = out to starboard (right side when the bow points up)\n    boomX() { return this.BOOM_LEN * Math.sin(this.rad) },\n    boomY() { return this.MAST_Y + this.BOOM_LEN * Math.cos(this.rad) },\n    sailPath() {\n      // gentle curve from mast to boom end, bulging away from the wind side\n      const mx = this.boomX / 2, my = (this.MAST_Y + this.boomY) / 2\n      const nx = Math.cos(this.rad), ny = -Math.sin(this.rad)\n      const bulge = 10 * (this.boomVal >= 0 ? 1 : -1)\n      return `M0,${this.MAST_Y} Q${mx + nx * bulge},${my + ny * bulge} ${this.boomX},${this.boomY}`\n    },\n    arcPath() {\n      const r = 28, a = this.rad\n      const x = r * Math.sin(a), y = this.MAST_Y + r * Math.cos(a)\n      const sweep = a >= 0 ? 0 : 1\n      return `M0,${this.MAST_Y + r} A${r},${r} 0 0 ${sweep} ${x},${y}`\n    }\n  },\n  methods: {\n    fmt(v, n) { return typeof v === 'number' && isFinite(v) ? v.toFixed(n) : '-' },\n    clamp(v, m) { return typeof v === 'number' ? Math.max(-m, Math.min(m, v)) : 0 },\n    side(v, pos, neg) { return typeof v !== 'number' || Math.abs(v) < 0.5 ? '' : (v > 0 ? pos : neg) },\n    compassPoint(h) {\n      if (typeof h !== 'number') return ''\n      const p = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW']\n      return p[Math.round(((h % 360) + 360) % 360 / 22.5) % 16]\n    },\n    cmd(topic) { this.send({ topic, payload: Date.now() }) }\n  }\n}\n</script>\n\n<style scoped>\n.bw { font-family: system-ui, -apple-system, Segoe UI, sans-serif; color: #102a43; background: #ffffff; border-radius: 10px; padding: 10px; }\n.top { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }\n.compassWrap { flex: 1 1 280px; max-width: 380px; text-align: center; }\n.compass { width: 100%; }\n.gauges { flex: 1 1 180px; display: flex; flex-direction: column; gap: 10px; min-width: 170px; }\n.gauge { background: #f4f8fb; border-radius: 8px; padding: 6px 8px 8px; text-align: center; }\n.gauge svg { width: 100%; max-height: 120px; }\n.cap { font-size: 14px; color: #334e68; }\n.cap b { font-size: 18px; color: #102a43; font-variant-numeric: tabular-nums; }\n.rose { fill: #f4f8fb; stroke: #9fb3c8; stroke-width: 2; }\n.tick { stroke: #9fb3c8; stroke-width: 1.5; }\n.tick.major { stroke: #334e68; stroke-width: 2.5; }\n.card { font-size: 11px; fill: #486581; text-anchor: middle; font-weight: 600; }\n.card.big { font-size: 17px; fill: #102a43; font-weight: 800; }\n.spin { transform-box: view-box; transform-origin: 0 0; transition: transform 0.25s linear; }\n.hull { fill: #ffffff; stroke: #102a43; stroke-width: 2.5; stroke-linejoin: round; }\n.centre { stroke: #bcccdc; stroke-width: 1; stroke-dasharray: 3 3; }\n.lubber { stroke: #d64545; stroke-width: 3; stroke-linecap: round; }\n.mast { fill: #102a43; }\n.boom { stroke: #e8590c; stroke-width: 4; stroke-linecap: round; }\n.boomEnd { fill: #e8590c; }\n.sail { fill: none; stroke: #f0b429; stroke-width: 2.5; stroke-dasharray: 1 0; opacity: 0.9; }\n.arc { fill: none; stroke: #e8590c; stroke-width: 1.5; stroke-dasharray: 3 2; }\n.hdgTxt { font-size: 16px; font-weight: 700; color: #102a43; }\n.scale { fill: none; stroke: #9fb3c8; stroke-width: 2; }\n.small { font-size: 10px; fill: #486581; text-anchor: middle; font-weight: 600; }\n.mastLine { stroke: #102a43; stroke-width: 2.5; stroke-linecap: round; }\n.water { stroke: #3e8ed0; stroke-width: 2; stroke-dasharray: 6 4; }\n.held { opacity: 0.35; }\n.heldTile b, .heldTile small { color: #829ab1; }\n.diag { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; text-align: center; }\n.diag > div { border: 1px dashed #bcccdc; border-radius: 8px; padding: 4px 2px; }\n.diag > div.main { border: 2px solid #e8590c; }\n.diag small { display: block; color: #486581; font-size: 11px; }\n.diag b { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }\n.diag i { display: block; font-style: normal; color: #829ab1; font-size: 10.5px; }\n.notice { margin-top: 6px; padding: 6px 10px; background: #e7f5ff; color: #0b4f8a; border-radius: 6px; font-size: 13px; }\n.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; margin-top: 8px; }\n.tiles > div { background: #f4f8fb; border-radius: 8px; padding: 6px 2px; }\n.tiles b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }\n.tiles small { color: #486581; font-size: 12px; }\n.foot { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 8px; }\n.grow { flex: 1; }\n.chip { padding: 3px 9px; border-radius: 12px; font-size: 12px; font-weight: 600; }\n.ok { background: #d3f9d8; color: #1e6b30; }\n.bad { background: #ffe3e3; color: #a61e1e; }\n.warn { background: #fff3bf; color: #7a5200; }\nbutton { border: 1px solid #334e68; background: #334e68; color: #fff; border-radius: 6px; padding: 5px 10px; font-size: 13px; cursor: pointer; }\nbutton.ghost { background: #fff; color: #334e68; }\n</style>\n",
+        "storeOutMessages": true,
+        "passthru": false,
+        "resendOnRefresh": true,
+        "templateScope": "local",
+        "className": "",
+        "x": 690,
+        "y": 60,
+        "wires": [
+            [
+                "c659a37b9ec17aef"
+            ]
+        ]
+    },
+    {
+        "id": "4e388d2ab0e5668a",
+        "type": "function",
+        "z": "4808780c7bdb5d4f",
+        "name": "influx clean up",
+        "func": "const p = msg.payload;\nmsg.payload = [{\n    heading: p.heading,\n    heel: p.heel,\n    pitch: p.pitch,\n    boom: p.boom,\n    boomLast: p.boomLast,\n    boomTared: p.boomTared,\n    boatOk: p.boatOk,\n    boomOk: p.boomOk,\n    link_online: p.link.online,\n    link_wifi_rssi: p.link.wifi_rssi,\n    main_connected: p.link.NiclaMain.connected,\n    main_hz: p.link.NiclaMain.hz,\n    main_age_ms: p.link.NiclaMain.age_ms,\n    main_rssi: p.link.NiclaMain.rssi,\n    main_bad: p.link.NiclaMain.bad,\n    main_drops: p.link.NiclaMain.drops,\n    boom_connected: p.link.NiclaBoom.connected,\n    boom_hz: p.link.NiclaBoom.hz,\n    boom_age_ms: p.link.NiclaBoom.age_ms,\n    boom_rssi: p.link.NiclaBoom.rssi,\n    boom_bad: p.link.NiclaBoom.bad,\n    boom_drops: p.link.NiclaBoom.drops\n}, {\n    boat: \"dinghy1\"   // tag, useful later if you have several boats\n}];\nconst device = flow.get(\"deviceId\");\nconst user = flow.get(\"userName\");\n\nif (device != null && device !== \"\") {\n    msg.payload[1].device = device;\n}\n\nif (user != null && user !== \"\") {\n    msg.payload[1].user = user;\n}\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 940,
+        "y": 200,
+        "wires": [
+            [
+                "495ae0b2d6e8bc7d",
+                "e0f4b4ca2672a3dc"
+            ]
+        ]
+    },
+    {
+        "id": "e0f4b4ca2672a3dc",
+        "type": "mqtt out",
+        "z": "4808780c7bdb5d4f",
+        "name": "AzureMQTT",
+        "topic": "Smart_Boat/Data",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "cce352a7946a1681",
+        "x": 1170,
+        "y": 320,
+        "wires": []
+    },
+    {
+        "id": "949469d843e30a3c",
+        "type": "inject",
+        "z": "4808780c7bdb5d4f",
+        "name": "sample_data ",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "3",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "{\"heading\":245.4,\"heel\":14.2,\"pitch\":2.8,\"boom\":22.5,\"boomLast\":22.1,\"boomTared\":true,\"boatOk\":true,\"boomOk\":true,\"link\":{\"online\":true,\"wifi_rssi\":-64,\"NiclaMain\":{\"connected\":true,\"hz\":20,\"age_ms\":48,\"rssi\":-58,\"bad\":0,\"drops\":2},\"NiclaBoom\":{\"connected\":true,\"hz\":19.8,\"age_ms\":52,\"rssi\":-67,\"bad\":1,\"drops\":5}}}",
+        "payloadType": "json",
+        "x": 960,
+        "y": 320,
+        "wires": [
+            [
+                "e0f4b4ca2672a3dc"
+            ]
+        ]
+    },
+    {
+        "id": "86144e5eae3a10b2",
+        "type": "mqtt in",
+        "z": "4808780c7bdb5d4f",
+        "name": "",
+        "topic": "GPS/01/loc",
+        "qos": "2",
+        "datatype": "auto-detect",
+        "broker": "253c0c36317957cf",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 270,
+        "y": 260,
+        "wires": [
+            [
+                "f2e8e8db011e5e1a"
+            ]
+        ]
+    },
+    {
+        "id": "47964842d7c8a529",
+        "type": "mqtt in",
+        "z": "4808780c7bdb5d4f",
+        "name": "",
+        "topic": "Encoder/01/data",
+        "qos": "2",
+        "datatype": "auto-detect",
+        "broker": "253c0c36317957cf",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 280,
+        "y": 340,
+        "wires": [
+            [
+                "d742767b2c837a82",
+                "1ae39a943566811f"
+            ]
+        ]
+    },
+    {
+        "id": "d742767b2c837a82",
+        "type": "function",
+        "z": "4808780c7bdb5d4f",
+        "name": "data clean up",
+        "func": "msg=\n{\n    angle_deg:\"W-angle\"\n    \n}\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 580,
+        "y": 320,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "f2e8e8db011e5e1a",
+        "type": "function",
+        "z": "4808780c7bdb5d4f",
+        "name": "Speed over ground cal",
+        "func": "const WINDOW_MS = 60_000;\nconst DAY_MS = 86_400_000;\nconst EARTH_RADIUS_M = 6_371_000;\nconst MPS_TO_KNOTS = 1.94384;\n\n// Accept either a JSON string or an already-parsed object.\nlet gps = msg.payload;\nif (typeof gps === \"string\") {\n    try {\n        gps = JSON.parse(gps);\n    } catch {\n        return null;\n    }\n}\nif (!gps || typeof gps !== \"object\") return null;\n\n// Keep a separate GPS history for each boat's MQTT topic.\nconst key = \"gps_\" + (msg.topic || \"default\");\nconst now = Date.now();\n\nconst lat = gps.latitude ?? gps.lat;\nconst lon = gps.longitude ?? gps.lon;\n\n// Default to zero until we have two valid fixes.\nmsg.payload = {\n    ...gps,\n    lat,\n    lon,\n    timestamp: now,\n    speed: 0,\n    average_speed: 0\n};\n\n// No fix: output zero and clear the track so we don't\n// measure a jump from the old position when signal returns.\nif (\n    gps.location_valid === false ||\n    !Number.isFinite(lat) || Math.abs(lat) > 90 ||\n    !Number.isFinite(lon) || Math.abs(lon) > 180\n) {\n    msg.payload.location_valid = false;\n    context.set(key, []);\n\n    return showSpeedStatus(\"red\", \"No fix: \");\n}\n\n// Convert GPS UTC time to milliseconds.\n// If GPS time is unavailable, keep the Pi's receive time.\nconst time = gps.time_valid !== false && typeof gps.time === \"string\"\n    ? /^([01]\\d|2[0-3]):([0-5]\\d):([0-5]\\d)(?:\\.(\\d{1,3}))?$/.exec(gps.time.trim())\n    : null;\n\nlet timestamp = now;\nconst clock = time ? \"gps\" : \"pi\";\n\nif (time) {\n    const [, hours, minutes, seconds, fraction = \"\"] = time;\n    const date = new Date(now);\n    date.setUTCHours(\n        Number(hours),\n        Number(minutes),\n        Number(seconds),\n        Number(fraction.padEnd(3, \"0\"))\n    );\n    timestamp = date.getTime();\n\n    // Use the closest UTC day to handle messages around midnight.\n    if (timestamp - now > DAY_MS / 2) timestamp -= DAY_MS;\n    if (now - timestamp > DAY_MS / 2) timestamp += DAY_MS;\n}\n\nmsg.payload.timestamp = timestamp;\n\n// Haversine distance between two GPS points, in metres.\nfunction distanceMetres(a, b) {\n    const rad = Math.PI / 180;\n    const lat1 = a.lat * rad;\n    const lat2 = b.lat * rad;\n    const dLat = lat2 - lat1;\n    const dLon = (b.lon - a.lon) * rad;\n\n    const h = Math.sin(dLat / 2) ** 2\n        + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;\n\n    return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(Math.min(1, h)));\n}\n\nlet points = context.get(key) || [];\nconst previous = points[points.length - 1];\n\n// Start fresh if we switch between GPS time and Pi time.\nif (previous && previous.clock !== clock) {\n    points = [];\n} else if (previous && timestamp <= previous.timestamp) {\n    // Ignore repeated or out-of-order fixes.\n    return null;\n}\n\npoints.push({ lat, lon, timestamp, clock });\npoints = points.filter(p => p.timestamp >= timestamp - WINDOW_MS);\ncontext.set(key, points);\n\n// First fix (or first after a gap longer than 60 s): output zero.\nif (points.length < 2) return showSpeedStatus(\"yellow\", \"First fix: \");;\n\nconst last = points[points.length - 1];\nconst beforeLast = points[points.length - 2];\nconst seconds = (last.timestamp - beforeLast.timestamp) / 1000;\n\nmsg.payload.speed = distanceMetres(beforeLast, last) / seconds * MPS_TO_KNOTS;\n\nlet totalDistance = 0;\nfor (let i = 1; i < points.length; i++) {\n    totalDistance += distanceMetres(points[i - 1], points[i]);\n}\n\nconst totalSeconds = (last.timestamp - points[0].timestamp) / 1000;\nmsg.payload.average_speed = totalDistance / totalSeconds * MPS_TO_KNOTS;\n\nfunction showSpeedStatus(fill, prefix = \"\") {\n    const { speed, average_speed } = msg.payload;\n\n    node.status({\n        fill,\n        shape: \"dot\",\n        text: `${prefix}${speed.toFixed(1)} kn | avg ${average_speed.toFixed(1)} kn`\n    });\n\n    return msg;\n}\n\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 580,
+        "y": 240,
+        "wires": [
+            [
+                "1ae39a943566811f",
+                "431b1122c7a65cc0",
+                "8d52c532e0876def"
+            ]
+        ]
+    },
+    {
+        "id": "1ae39a943566811f",
+        "type": "function",
+        "z": "4808780c7bdb5d4f",
+        "name": "Map sensor data",
+        "func": "// ================================================================\n// MAP SENSOR DATA  - edit the settings below to match your ESP32\n// ================================================================\n// Accepts either:\n//  a) one JSON message with several values, e.g.\n//     {\"heading\":245,\"roll\":12,\"sog\":4.8,\"wind\":-40,\"fix\":true}\n//     (nested objects such as {\"gps\":{\"sog\":4.8}} also work)\n//  b) one number per topic, e.g. sailcoach/boat1/heading -> 245\n//     (the last part of the topic is used as the name)\n\n// Names your ESP32 might use for each value (first match wins)\nconst NAMES = {\n    heading: [\"heading\", \"hdg\", \"yaw\", \"bowHeading\"],\n    heel:    [\"heel\", \"roll\"],\n    sog:     [\"sog\", \"speed\", \"speedKn\", \"knots\", \"speed_kn\"],\n    wind:    [\"wind\", \"windDir\", \"windAngle\", \"awa\", \"vane\", \"wind_dir\"],\n    fix:     [\"fix\", \"gpsFix\", \"gps_fix\", \"valid\"]\n};\n\nconst SPEED_UNIT = \"kn\";        // what your ESP32 sends: \"kn\", \"ms\" (m/s) or \"kmh\"\nconst WIND_MODE  = \"relative\";  // \"relative\" = vane angle from the bow (0 = wind on the nose)\n                                // \"compass\"  = wind direction already in degrees from north\nconst WIND_OFFSET = 0;          // add this to the vane reading if it is not lined up with the bow\nconst HEEL_SIGN  = 1;           // set to -1 if the screen shows PORT when heeling to starboard\n\n// ----------------------------------------------------------------\nfunction flatten(obj, out) {\n    out = out || {};\n    for (const k in obj) {\n        const v = obj[k];\n        if (v !== null && typeof v === \"object\" && !Array.isArray(v)) flatten(v, out);\n        else out[k] = v;\n    }\n    return out;\n}\nfunction pick(data, names) {\n    for (const n of names) {\n        if (data[n] !== undefined && data[n] !== null && data[n] !== \"\") return data[n];\n    }\n    return undefined;\n}\n\nlet data = {};\nif (msg.payload !== null && typeof msg.payload === \"object\") {\n    data = flatten(msg.payload);\n} else {\n    const key = String(msg.topic || \"\").split(\"/\").pop();\n    data[key] = msg.payload;\n}\n\nconst boat = flow.get(\"boat\") || {};\nconst now = Date.now();\n\nconst heading = Number(pick(data, NAMES.heading));\nif (isFinite(heading)) { boat.heading = ((heading % 360) + 360) % 360; boat.headingTs = now; }\n\nconst heel = Number(pick(data, NAMES.heel));\nif (isFinite(heel)) { boat.heel = heel * HEEL_SIGN; boat.heelTs = now; }\n\nlet sog = Number(pick(data, NAMES.sog));\nif (isFinite(sog)) {\n    if (SPEED_UNIT === \"ms\") sog = sog * 1.943844;\n    if (SPEED_UNIT === \"kmh\") sog = sog * 0.539957;\n    boat.sog = Math.max(0, sog); boat.speedTs = now;\n}\n\nconst wind = Number(pick(data, NAMES.wind));\nif (isFinite(wind)) { boat.windRaw = wind + WIND_OFFSET; boat.windTs = now; }\nboat.windMode = WIND_MODE;\n\nconst fix = pick(data, NAMES.fix);\nif (fix !== undefined) boat.gpsFix = (fix === true || fix === 1 || fix === \"1\" || fix === \"true\");\nelse if (isFinite(sog)) boat.gpsFix = true;\n\nflow.set(\"boat\", boat);\nreturn null;\n",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 6,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 830,
+        "y": 400,
+        "wires": []
+    },
+    {
+        "id": "ac7f5e7e2c1dcb2a",
+        "type": "websocket in",
+        "z": "4808780c7bdb5d4f",
+        "name": "Screen buttons",
+        "server": "bd_wslisten",
+        "client": "",
+        "x": 420,
+        "y": 620,
+        "wires": [
+            [
+                "c8c6834c2d6dfd6a",
+                "ace76a39e0c91d7b",
+                "5cc0d032041de0a9"
+            ]
+        ]
+    },
+    {
+        "id": "c8c6834c2d6dfd6a",
+        "type": "function",
+        "z": "4808780c7bdb5d4f",
+        "name": "Device and user",
+        "func": "let c = msg.payload;\nif (typeof c === \"string\") {\n    try { c = JSON.parse(c); } catch (e) { c = {}; }\n}\nconst deviceId = c && (c.Device !== undefined ? c.Device : c.device);\nconst userName = c && (c.User !== undefined ? c.User : c.user);\nif (deviceId !== undefined || userName !== undefined) {\n    if (deviceId !== undefined) flow.set(\"deviceId\", String(deviceId));\n    if (userName !== undefined) flow.set(\"userName\", String(userName).toLowerCase());\n    node.status({ fill: \"green\", shape: \"dot\", text: \"Device \" + (flow.get(\"deviceId\") || \"-\") + \" / \" + (flow.get(\"userName\") || \"-\") });\n}\nreturn null;",
+        "outputs": 0,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1000,
+        "y": 620,
+        "wires": []
+    },
+    {
+        "id": "224cfd3ac71c01b5",
+        "type": "mqtt in",
+        "z": "4808780c7bdb5d4f",
+        "name": "Instructor commands",
+        "topic": "sailcoach/race/cmd",
+        "qos": "1",
+        "datatype": "auto-detect",
+        "broker": "bd_broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 440,
+        "y": 680,
+        "wires": [
+            [
+                "5cc0d032041de0a9"
+            ]
+        ]
+    },
+    {
+        "id": "5cc0d032041de0a9",
+        "type": "function",
+        "z": "4808780c7bdb5d4f",
+        "name": "Race control",
+        "func": "// ================================================================\n// RACE CONTROL - commands from the touchscreen AND the instructor\n// ================================================================\n// Screen sends (WebSocket):    {\"cmd\":\"start\",\"source\":\"screen\"}\n// Shore sends (MQTT):          {\"cmd\":\"start\",\"boat\":\"all\"}\n//                              {\"cmd\":\"countdown\",\"seconds\":300,\"boat\":\"boat1\"}\n// Commands: start, countdown, stop, reset, hello (screen just connected)\n// The race state lives here in Node-RED, so the screen and the shore\n// always agree. Pressing START twice (screen + shore) is ignored.\n\nconst BOAT_ID = env.get(\"BOAT_ID\") || \"boat1\";\n\nlet c = msg.payload;\nif (typeof c === \"string\") {\n    try { c = JSON.parse(c); } catch (e) { c = { cmd: c }; }\n}\nif (!c || !c.cmd) return null;\n\nconst cmd = String(c.cmd).toLowerCase();\nconst source = c.source || (msg.topic && msg.topic.indexOf(\"race/cmd\") >= 0 ? \"shore\" : \"screen\");\n\n// Shore commands can be for one boat or every boat\nif (c.boat && c.boat !== \"all\" && c.boat !== BOAT_ID) return null;\n\nconst now = Date.now();\nconst blank = () => ({ state: \"idle\", startAt: null, endAt: null, source: null,\n                       dist: 0, timeS: 0, max: 0, lastTick: null });\nlet race = flow.get(\"race\") || blank();\nlet changed = false;\n\nif (cmd === \"start\" && race.state !== \"racing\") {\n    race = blank();\n    Object.assign(race, { state: \"racing\", startAt: now, source: source, lastTick: now });\n    changed = true;\n} else if (cmd === \"countdown\" && race.state !== \"racing\") {\n    const secs = Math.max(1, Number(c.seconds) || 300);\n    race = blank();\n    Object.assign(race, { state: \"countdown\", startAt: now + secs * 1000, source: source });\n    changed = true;\n} else if (cmd === \"stop\" && (race.state === \"racing\" || race.state === \"countdown\")) {\n    if (race.state === \"countdown\") race = blank();\n    else { race.state = \"finished\"; race.endAt = now; }\n    changed = true;\n} else if (cmd === \"reset\" && race.state !== \"idle\") {\n    race = blank();\n    changed = true;\n}\n\nflow.set(\"race\", race);\n\n// Output 1: refresh the screen now.  Output 2: race event (MQTT / InfluxDB)\nconst event = changed ? {\n    topic: \"sailcoach/\" + BOAT_ID + \"/race/state\",\n    retain: true,\n    payload: { boat: BOAT_ID, event: cmd, by: source, state: race.state,\n               startAt: race.startAt, endAt: race.endAt, t: now }\n} : null;\nif (changed) node.status({ fill: \"green\", shape: \"dot\", text: race.state + \" (\" + source + \")\" });\nreturn [{ payload: \"refresh\" }, event];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 670,
+        "y": 680,
+        "wires": [
+            [
+                "4d9e131b64a97a23",
+                "4fb64c5b713150c3"
+            ],
+            [
+                "fb18e7b7b58f5767"
+            ]
+        ]
+    },
+    {
+        "id": "641814a9fa61c279",
+        "type": "inject",
+        "z": "4808780c7bdb5d4f",
+        "name": "every 0.5 s",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "0.5",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "1",
+        "topic": "",
+        "payload": "tick",
+        "payloadType": "str",
+        "x": 430,
+        "y": 800,
+        "wires": [
+            [
+                "4d9e131b64a97a23"
+            ]
+        ]
+    },
+    {
+        "id": "4d9e131b64a97a23",
+        "type": "function",
+        "z": "4808780c7bdb5d4f",
+        "name": "Build screen frame",
+        "func": "// ================================================================\n// BUILD SCREEN FRAME - runs every 0.5 s and after any race command\n// ================================================================\n// Works out wind angle, race time, distance, average + max speed and\n// sends one JSON message to every connected screen.\n\nconst BOAT_ID = env.get(\"BOAT_ID\") || \"boat1\";\nconst STALE_S = 5;\n\nconst now = Date.now();\nconst b = flow.get(\"boat\") || {};\nlet race = flow.get(\"race\") || { state: \"idle\", dist: 0, timeS: 0, max: 0 };\nconst age = ts => ts ? (now - ts) / 1000 : null;\nconst n360 = a => ((a % 360) + 360) % 360;\nconst n180 = a => { a = n360(a); return a > 180 ? a - 360 : a; };\n\nconst speedAge = age(b.speedTs);\nconst sogFresh = speedAge !== null && speedAge <= STALE_S;\nlet event = null;\n\n// Countdown finished -> race starts\nif (race.state === \"countdown\" && now >= race.startAt) {\n    race.state = \"racing\";\n    race.lastTick = race.startAt;\n    event = { topic: \"sailcoach/\" + BOAT_ID + \"/race/state\", retain: true,\n              payload: { boat: BOAT_ID, event: \"gun\", by: race.source, state: \"racing\",\n                         startAt: race.startAt, endAt: null, t: now } };\n}\n\n// Add up distance and time while racing (only when speed is fresh)\nif (race.state === \"racing\") {\n    const dt = Math.min(5, Math.max(0, (now - (race.lastTick || now)) / 1000));\n    if (sogFresh) {\n        race.dist += b.sog * dt / 3600;      // nautical miles\n        race.timeS += dt;\n        race.max = Math.max(race.max || 0, b.sog);\n    }\n    race.lastTick = now;\n}\nflow.set(\"race\", race);\n\n// Wind: angle relative to the bow (+ = from starboard) and compass direction\nlet windDir = null, windAngle = null;\nif (typeof b.windRaw === \"number\") {\n    if (b.windMode === \"compass\") {\n        windDir = n360(b.windRaw);\n        if (typeof b.heading === \"number\") windAngle = n180(windDir - b.heading);\n    } else {\n        windAngle = n180(b.windRaw);\n        if (typeof b.heading === \"number\") windDir = n360(b.heading + b.windRaw);\n    }\n}\n\nconst avg = race.timeS > 0 ? race.dist / (race.timeS / 3600) : null;\nconst round = (v, d) => typeof v === \"number\" ? Math.round(v * Math.pow(10, d)) / Math.pow(10, d) : null;\n\nmsg = { payload: JSON.stringify({\n    type: \"frame\", t: now, boat: BOAT_ID,\n    heading: round(b.heading, 1),\n    heel: round(b.heel, 1),\n    sog: round(b.sog, 2),\n    wind: { dir: round(windDir, 0), angle: round(windAngle, 0) },\n    race: { state: race.state, startAt: race.startAt || null, endAt: race.endAt || null,\n            source: race.source || null, avg: round(avg, 2),\n            max: (race.state === \"racing\" || race.state === \"finished\") ? round(race.max, 2) : null, dist: round(race.dist, 3) },\n    status: { gps: !!b.gpsFix, headingAge: round(age(b.headingTs), 1),\n              speedAge: round(speedAge, 1), windAge: round(age(b.windTs), 1) }\n}) };\nreturn [msg, event];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 690,
+        "y": 800,
+        "wires": [
+            [
+                "13dfc836c1a42260"
+            ],
+            [
+                "fb18e7b7b58f5767"
+            ]
+        ]
+    },
+    {
+        "id": "13dfc836c1a42260",
+        "type": "websocket out",
+        "z": "4808780c7bdb5d4f",
+        "name": "To display",
+        "server": "bd_wslisten",
+        "client": "",
+        "x": 960,
+        "y": 800,
+        "wires": []
+    },
+    {
+        "id": "fb18e7b7b58f5767",
+        "type": "mqtt out",
+        "z": "4808780c7bdb5d4f",
+        "name": "Race state (to shore + InfluxDB)",
+        "topic": "",
+        "qos": "1",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "bd_broker",
+        "x": 990,
+        "y": 680,
+        "wires": []
+    },
+    {
+        "id": "ace76a39e0c91d7b",
+        "type": "function",
+        "z": "4808780c7bdb5d4f",
+        "name": "device and user out",
+        "func": "let c = msg.payload;\n\nif (typeof c === \"string\") {\n    try {\n        c = JSON.parse(c);\n    } catch (e) {\n        node.warn(\"Invalid JSON in msg.payload\");\n        return null;\n    }\n}\n\nif (c === null || typeof c !== \"object\" || Array.isArray(c)) {\n    return null;\n}\n\nconst deviceId = c.Device ?? c.device;\nconst userName = c.User ?? c.user;\n\nif (deviceId == null && userName == null) {\n    return null;\n}\n\nif (deviceId != null) {\n    flow.set(\"deviceId\", String(deviceId));\n}\n\nif (userName != null) {\n    flow.set(\"userName\", String(userName).toLowerCase());\n}\n\nconst device = flow.get(\"deviceId\");\nconst user = flow.get(\"userName\");\n\nnode.status({\n    fill: \"green\",\n    shape: \"dot\",\n    text: `Device ${device ?? \"-\"} / ${user ?? \"-\"}`\n});\n\nmsg.payload = { device, user };\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 890,
+        "y": 520,
+        "wires": [
+            [
+                "7d9f4c025566db0a",
+                "4e388d2ab0e5668a"
+            ]
+        ]
+    },
+    {
+        "id": "7d9f4c025566db0a",
+        "type": "debug",
+        "z": "4808780c7bdb5d4f",
+        "name": "Device/user",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1210,
+        "y": 460,
+        "wires": []
+    },
+    {
+        "id": "431b1122c7a65cc0",
+        "type": "function",
+        "z": "4808780c7bdb5d4f",
+        "name": "Sspeed-gauage",
+        "func": "msg =\n{\n    \"payload\": msg.payload.speed,\n    \"ui_update\": {\n        \n        \"label\": \"Speed\"\n    }\n}\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1000,
+        "y": 80,
+        "wires": [
+            [
+                "024915bba3337140"
+            ]
+        ]
+    },
+    {
+        "id": "024915bba3337140",
+        "type": "ui-gauge",
+        "z": "4808780c7bdb5d4f",
+        "name": "speed",
+        "group": "0380a0370a7c5b70",
+        "order": 2,
+        "value": "payload",
+        "valueType": "msg",
+        "width": 3,
+        "height": 3,
+        "gtype": "gauge-half",
+        "gstyle": "needle",
+        "title": "gauge",
+        "alwaysShowTitle": false,
+        "floatingTitlePosition": "top-left",
+        "units": "knots",
+        "icon": "",
+        "prefix": "",
+        "suffix": "",
+        "segments": [
+            {
+                "from": "0",
+                "color": "#5cd65c",
+                "text": "",
+                "textType": "label"
+            },
+            {
+                "from": "4",
+                "color": "#ffc800",
+                "text": "",
+                "textType": "label"
+            },
+            {
+                "from": "7",
+                "color": "#ea5353",
+                "text": "",
+                "textType": "label"
+            }
+        ],
+        "min": 0,
+        "max": 10,
+        "sizeThickness": 16,
+        "sizeGap": 4,
+        "sizeKeyThickness": 8,
+        "styleRounded": true,
+        "styleGlow": false,
+        "className": "",
+        "x": 1230,
+        "y": 60,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "8d52c532e0876def",
+        "type": "function",
+        "z": "4808780c7bdb5d4f",
+        "name": "avg-speed-gauge",
+        "func": "msg =\n{\n    \"payload\": msg.payload.average_speed,\n    \"ui_update\": {\n\n        \"label\": \"Average speed\"\n    }\n}\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1010,
+        "y": 140,
+        "wires": [
+            [
+                "aebf38cbda8bb5e1"
+            ]
+        ]
+    },
+    {
+        "id": "aebf38cbda8bb5e1",
+        "type": "ui-gauge",
+        "z": "4808780c7bdb5d4f",
+        "name": "avg speed",
+        "group": "0380a0370a7c5b70",
+        "order": "0",
+        "value": "payload",
+        "valueType": "msg",
+        "width": 3,
+        "height": 3,
+        "gtype": "gauge-half",
+        "gstyle": "needle",
+        "title": "gauge",
+        "alwaysShowTitle": false,
+        "floatingTitlePosition": "top-left",
+        "units": "knots",
+        "icon": "",
+        "prefix": "",
+        "suffix": "",
+        "segments": [
+            {
+                "from": "0",
+                "color": "#5cd65c",
+                "text": "",
+                "textType": "label"
+            },
+            {
+                "from": "4",
+                "color": "#ffc800",
+                "text": "",
+                "textType": "label"
+            },
+            {
+                "from": "7",
+                "color": "#ea5353",
+                "text": "",
+                "textType": "label"
+            }
+        ],
+        "min": 0,
+        "max": 10,
+        "sizeThickness": 16,
+        "sizeGap": 4,
+        "sizeKeyThickness": 8,
+        "styleRounded": true,
+        "styleGlow": false,
+        "className": "",
+        "x": 1230,
+        "y": 140,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "4fb64c5b713150c3",
+        "type": "debug",
+        "z": "4808780c7bdb5d4f",
+        "name": "race-status",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 970,
+        "y": 580,
+        "wires": []
+    },
+    {
+        "id": "7f16a18f9ad2a5a4",
+        "type": "influxdb",
+        "hostname": "127.0.0.1",
+        "port": 8086,
+        "protocol": "http",
+        "database": "database",
+        "name": "Smart_Boat_Influx",
+        "usetls": false,
+        "tls": "",
+        "influxdbVersion": "2.0",
+        "url": "http://influxdb2:8086",
+        "timeout": 10,
+        "rejectUnauthorized": true
+    },
+    {
+        "id": "f24daedb4c1228ca",
+        "type": "ui-group",
+        "name": "boat measurments",
+        "page": "77b466020356ff96",
+        "width": 6,
+        "height": 1,
+        "order": 1,
+        "showTitle": true,
+        "className": "",
+        "visible": "true",
+        "disabled": "false",
+        "groupType": "default",
+        "tab": ""
+    },
+    {
+        "id": "253c0c36317957cf",
+        "type": "mqtt-broker",
+        "name": "Mosquitto (RPi)",
+        "broker": "mosquitto",
+        "port": "1883",
+        "clientid": "nodered-sailcoach",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": "5",
+        "keepalive": "60",
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "sailcoach/server/nodered",
+        "birthQos": "1",
+        "birthRetain": "true",
+        "birthPayload": "{\"online\":true}",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closeRetain": "false",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "sailcoach/server/nodered",
+        "willQos": "1",
+        "willRetain": "true",
+        "willPayload": "{\"online\":false}",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "bw_group",
+        "type": "ui-group",
+        "name": "Boat + boom",
+        "page": "bw_page",
+        "width": "12",
+        "height": "1",
+        "order": 2,
+        "showTitle": true,
+        "className": "",
+        "visible": "true",
+        "disabled": "false",
+        "groupType": "default"
+    },
+    {
+        "id": "cce352a7946a1681",
+        "type": "mqtt-broker",
+        "name": "AzzureBrokcker",
+        "broker": "gerard-mqtt-11377.northeurope.azurecontainer.io",
+        "port": 1883,
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": 4,
+        "keepalive": 60,
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthRetain": "false",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closeRetain": "false",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willRetain": "false",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "bd_wslisten",
+        "type": "websocket-listener",
+        "path": "/ws/boat",
+        "wholemsg": "false"
+    },
+    {
+        "id": "bd_broker",
+        "type": "mqtt-broker",
+        "name": "Local Mosquitto",
+        "broker": "localhost",
+        "port": "1883",
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": "4",
+        "keepalive": "60",
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "closeTopic": "",
+        "willTopic": ""
+    },
+    {
+        "id": "0380a0370a7c5b70",
+        "type": "ui-group",
+        "name": "speed",
+        "page": "bw_page",
+        "width": 6,
+        "height": 1,
+        "order": 1,
+        "showTitle": true,
+        "className": "",
+        "visible": "true",
+        "disabled": "false",
+        "groupType": "default",
+        "tab": ""
+    },
+    {
+        "id": "77b466020356ff96",
+        "type": "ui-page",
+        "name": "BoatDashboardV1",
+        "ui": "2dfb7e38b7a771f3",
+        "path": "/Boat Dashboard",
+        "icon": "boat",
+        "layout": "grid",
+        "theme": "10b8dcdcfba95fcd",
+        "breakpoints": [
+            {
+                "name": "Default",
+                "px": "0",
+                "cols": "3"
+            },
+            {
+                "name": "Tablet",
+                "px": "576",
+                "cols": "6"
+            },
+            {
+                "name": "Small Desktop",
+                "px": "768",
+                "cols": "9"
+            },
+            {
+                "name": "Desktop",
+                "px": "1024",
+                "cols": "12"
+            }
+        ],
+        "tabs": [],
+        "order": 1,
+        "className": "",
+        "visible": "true",
+        "disabled": "false"
+    },
+    {
+        "id": "bw_page",
+        "type": "ui-page",
+        "name": "Boat attitude",
+        "ui": "2dfb7e38b7a771f3",
+        "path": "/boat",
+        "icon": "sail-boat",
+        "layout": "grid",
+        "theme": "bw_theme",
+        "breakpoints": [
+            {
+                "name": "Default",
+                "px": "0",
+                "cols": "3"
+            },
+            {
+                "name": "Tablet",
+                "px": "576",
+                "cols": "6"
+            },
+            {
+                "name": "Small Desktop",
+                "px": "768",
+                "cols": "9"
+            },
+            {
+                "name": "Desktop",
+                "px": "1024",
+                "cols": "12"
+            }
+        ],
+        "order": 2,
+        "className": "",
+        "visible": "true",
+        "disabled": "false"
+    },
+    {
+        "id": "2dfb7e38b7a771f3",
+        "type": "ui-base",
+        "name": "My Dashboard",
+        "path": "/dashboard",
+        "appIcon": "",
+        "includeClientData": true,
+        "acceptsClientConfig": [
+            "ui-notification",
+            "ui-control"
+        ],
+        "showPathInSidebar": false,
+        "headerContent": "page",
+        "navigationStyle": "default",
+        "titleBarStyle": "default",
+        "showReconnectNotification": true,
+        "notificationDisplayTime": 1,
+        "showDisconnectNotification": true,
+        "allowInstall": false
+    },
+    {
+        "id": "10b8dcdcfba95fcd",
+        "type": "ui-theme",
+        "name": "Sailing theme",
+        "colors": {
+            "surface": "#0b3954",
+            "primary": "#1f6feb",
+            "bgPage": "#eef2f6",
+            "groupBg": "#ffffff",
+            "groupOutline": "#d0d7de"
+        },
+        "sizes": {
+            "density": "default",
+            "pagePadding": "12px",
+            "groupGap": "12px",
+            "groupBorderRadius": "6px",
+            "widgetGap": "12px"
+        }
+    },
+    {
+        "id": "bw_theme",
+        "type": "ui-theme",
+        "name": "Boat theme",
+        "colors": {
+            "surface": "#102a43",
+            "primary": "#1f6feb",
+            "bgPage": "#e8eef3",
+            "groupBg": "#ffffff",
+            "groupOutline": "#cccccc"
+        },
+        "sizes": {
+            "density": "default",
+            "pagePadding": "12px",
+            "groupGap": "12px",
+            "groupBorderRadius": "6px",
+            "widgetGap": "12px"
+        }
+    },
+    {
+        "id": "0cb6dac84a8ecb60",
+        "type": "global-config",
+        "env": [],
+        "modules": {
+            "node-red-contrib-influxdb": "0.7.0",
+            "@flowfuse/node-red-dashboard": "1.33.0"
+        }
+    }
+]
