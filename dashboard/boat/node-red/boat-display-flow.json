@@ -1,0 +1,269 @@
+[
+  {
+    "id": "bd_tab_boat",
+    "type": "tab",
+    "label": "Boat Display",
+    "disabled": false,
+    "info": "Live data for the 7\" boat touchscreen.\nSet BOAT_ID in this tab's properties (Environment Variables).",
+    "env": [
+      {
+        "name": "BOAT_ID",
+        "value": "boat1",
+        "type": "str"
+      }
+    ]
+  },
+  {
+    "id": "bd_broker",
+    "type": "mqtt-broker",
+    "name": "Local Mosquitto",
+    "broker": "localhost",
+    "port": "1883",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "closeTopic": "",
+    "willTopic": ""
+  },
+  {
+    "id": "bd_wslisten",
+    "type": "websocket-listener",
+    "path": "/ws/boat",
+    "wholemsg": "false"
+  },
+  {
+    "id": "bd_c1",
+    "type": "comment",
+    "z": "bd_tab_boat",
+    "name": "1. Sensor data in - change the MQTT topic to your ESP32 topic",
+    "info": "",
+    "x": 260,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "bd_mqtt_sensors",
+    "type": "mqtt in",
+    "z": "bd_tab_boat",
+    "name": "Boat sensors",
+    "topic": "sailcoach/boat1/#",
+    "qos": "0",
+    "datatype": "auto-detect",
+    "broker": "bd_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 130,
+    "y": 90,
+    "wires": [
+      [
+        "bd_fn_map"
+      ]
+    ]
+  },
+  {
+    "id": "bd_fn_map",
+    "type": "function",
+    "z": "bd_tab_boat",
+    "name": "Map sensor data",
+    "func": "// ================================================================\n// MAP SENSOR DATA  - edit the settings below to match your ESP32\n// ================================================================\n// Accepts either:\n//  a) one JSON message with several values, e.g.\n//     {\"heading\":245,\"roll\":12,\"sog\":4.8,\"wind\":-40,\"fix\":true}\n//     (nested objects such as {\"gps\":{\"sog\":4.8}} also work)\n//  b) one number per topic, e.g. sailcoach/boat1/heading -> 245\n//     (the last part of the topic is used as the name)\n\n// Names your ESP32 might use for each value (first match wins)\nconst NAMES = {\n    heading: [\"heading\", \"hdg\", \"yaw\", \"bowHeading\"],\n    heel:    [\"heel\", \"roll\"],\n    sog:     [\"sog\", \"speed\", \"speedKn\", \"knots\", \"speed_kn\"],\n    wind:    [\"wind\", \"windDir\", \"windAngle\", \"awa\", \"vane\", \"wind_dir\"],\n    fix:     [\"fix\", \"gpsFix\", \"gps_fix\", \"valid\"]\n};\n\nconst SPEED_UNIT = \"kn\";        // what your ESP32 sends: \"kn\", \"ms\" (m/s) or \"kmh\"\nconst WIND_MODE  = \"relative\";  // \"relative\" = vane angle from the bow (0 = wind on the nose)\n                                // \"compass\"  = wind direction already in degrees from north\nconst WIND_OFFSET = 0;          // add this to the vane reading if it is not lined up with the bow\nconst HEEL_SIGN  = 1;           // set to -1 if the screen shows PORT when heeling to starboard\n\n// ----------------------------------------------------------------\nfunction flatten(obj, out) {\n    out = out || {};\n    for (const k in obj) {\n        const v = obj[k];\n        if (v !== null && typeof v === \"object\" && !Array.isArray(v)) flatten(v, out);\n        else out[k] = v;\n    }\n    return out;\n}\nfunction pick(data, names) {\n    for (const n of names) {\n        if (data[n] !== undefined && data[n] !== null && data[n] !== \"\") return data[n];\n    }\n    return undefined;\n}\n\nlet data = {};\nif (msg.payload !== null && typeof msg.payload === \"object\") {\n    data = flatten(msg.payload);\n} else {\n    const key = String(msg.topic || \"\").split(\"/\").pop();\n    data[key] = msg.payload;\n}\n\nconst boat = flow.get(\"boat\") || {};\nconst now = Date.now();\n\nconst heading = Number(pick(data, NAMES.heading));\nif (isFinite(heading)) { boat.heading = ((heading % 360) + 360) % 360; boat.headingTs = now; }\n\nconst heel = Number(pick(data, NAMES.heel));\nif (isFinite(heel)) { boat.heel = heel * HEEL_SIGN; boat.heelTs = now; }\n\nlet sog = Number(pick(data, NAMES.sog));\nif (isFinite(sog)) {\n    if (SPEED_UNIT === \"ms\") sog = sog * 1.943844;\n    if (SPEED_UNIT === \"kmh\") sog = sog * 0.539957;\n    boat.sog = Math.max(0, sog); boat.speedTs = now;\n}\n\nconst wind = Number(pick(data, NAMES.wind));\nif (isFinite(wind)) { boat.windRaw = wind + WIND_OFFSET; boat.windTs = now; }\nboat.windMode = WIND_MODE;\n\nconst fix = pick(data, NAMES.fix);\nif (fix !== undefined) boat.gpsFix = (fix === true || fix === 1 || fix === \"1\" || fix === \"true\");\nelse if (isFinite(sog)) boat.gpsFix = true;\n\nflow.set(\"boat\", boat);\nreturn null;\n",
+    "outputs": 0,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 360,
+    "y": 90,
+    "wires": []
+  },
+  {
+    "id": "bd_c2",
+    "type": "comment",
+    "z": "bd_tab_boat",
+    "name": "2. Race commands from the touchscreen and the instructor on shore",
+    "info": "",
+    "x": 290,
+    "y": 160,
+    "wires": []
+  },
+  {
+    "id": "bd_ws_in",
+    "type": "websocket in",
+    "z": "bd_tab_boat",
+    "name": "Screen buttons",
+    "server": "bd_wslisten",
+    "client": "",
+    "x": 140,
+    "y": 210,
+    "wires": [
+      [
+        "bd_fn_identity",
+        "bd_fn_race"
+      ]
+    ]
+  },
+  {
+    "id": "bd_fn_identity",
+    "type": "function",
+    "z": "bd_tab_boat",
+    "name": "Device and user",
+    "func": "let c = msg.payload;\nif (typeof c === \"string\") {\n    try { c = JSON.parse(c); } catch (e) { c = {}; }\n}\nconst deviceId = c && (c.Device !== undefined ? c.Device : c.device);\nconst userName = c && (c.User !== undefined ? c.User : c.user);\nif (deviceId !== undefined || userName !== undefined) {\n    if (deviceId !== undefined) flow.set(\"deviceId\", String(deviceId));\n    if (userName !== undefined) flow.set(\"userName\", String(userName).toLowerCase());\n    node.status({ fill: \"green\", shape: \"dot\", text: \"Device \" + (flow.get(\"deviceId\") || \"-\") + \" / \" + (flow.get(\"userName\") || \"-\") });\n}\nreturn null;",
+    "outputs": 0,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 300,
+    "y": 210,
+    "wires": []
+  },
+  {
+    "id": "bd_mqtt_cmd",
+    "type": "mqtt in",
+    "z": "bd_tab_boat",
+    "name": "Instructor commands",
+    "topic": "sailcoach/race/cmd",
+    "qos": "1",
+    "datatype": "auto-detect",
+    "broker": "bd_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 150,
+    "y": 260,
+    "wires": [
+      [
+        "bd_fn_race"
+      ]
+    ]
+  },
+  {
+    "id": "bd_fn_race",
+    "type": "function",
+    "z": "bd_tab_boat",
+    "name": "Race control",
+    "func": "// ================================================================\n// RACE CONTROL - commands from the touchscreen AND the instructor\n// ================================================================\n// Screen sends (WebSocket):    {\"cmd\":\"start\",\"source\":\"screen\"}\n// Shore sends (MQTT):          {\"cmd\":\"start\",\"boat\":\"all\"}\n//                              {\"cmd\":\"countdown\",\"seconds\":300,\"boat\":\"boat1\"}\n// Commands: start, countdown, stop, reset, hello (screen just connected)\n// The race state lives here in Node-RED, so the screen and the shore\n// always agree. Pressing START twice (screen + shore) is ignored.\n\nconst BOAT_ID = env.get(\"BOAT_ID\") || \"boat1\";\n\nlet c = msg.payload;\nif (typeof c === \"string\") {\n    try { c = JSON.parse(c); } catch (e) { c = { cmd: c }; }\n}\nif (!c || !c.cmd) return null;\n\nconst cmd = String(c.cmd).toLowerCase();\nconst source = c.source || (msg.topic && msg.topic.indexOf(\"race/cmd\") >= 0 ? \"shore\" : \"screen\");\n\n// Shore commands can be for one boat or every boat\nif (c.boat && c.boat !== \"all\" && c.boat !== BOAT_ID) return null;\n\nconst now = Date.now();\nconst blank = () => ({ state: \"idle\", startAt: null, endAt: null, source: null,\n                       dist: 0, timeS: 0, max: 0, lastTick: null });\nlet race = flow.get(\"race\") || blank();\nlet changed = false;\n\nif (cmd === \"start\" && race.state !== \"racing\") {\n    race = blank();\n    Object.assign(race, { state: \"racing\", startAt: now, source: source, lastTick: now });\n    changed = true;\n} else if (cmd === \"countdown\" && race.state !== \"racing\") {\n    const secs = Math.max(1, Number(c.seconds) || 300);\n    race = blank();\n    Object.assign(race, { state: \"countdown\", startAt: now + secs * 1000, source: source });\n    changed = true;\n} else if (cmd === \"stop\" && (race.state === \"racing\" || race.state === \"countdown\")) {\n    if (race.state === \"countdown\") race = blank();\n    else { race.state = \"finished\"; race.endAt = now; }\n    changed = true;\n} else if (cmd === \"reset\" && race.state !== \"idle\") {\n    race = blank();\n    changed = true;\n}\n\nflow.set(\"race\", race);\n\n// Output 1: refresh the screen now.  Output 2: race event (MQTT / InfluxDB)\nconst event = changed ? {\n    topic: \"sailcoach/\" + BOAT_ID + \"/race/state\",\n    retain: true,\n    payload: { boat: BOAT_ID, event: cmd, by: source, state: race.state,\n               startAt: race.startAt, endAt: race.endAt, t: now }\n} : null;\nif (changed) node.status({ fill: \"green\", shape: \"dot\", text: race.state + \" (\" + source + \")\" });\nreturn [{ payload: \"refresh\" }, event];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 380,
+    "y": 230,
+    "wires": [
+      [
+        "bd_fn_frame"
+      ],
+      [
+        "bd_mqtt_state"
+      ]
+    ]
+  },
+  {
+    "id": "bd_c3",
+    "type": "comment",
+    "z": "bd_tab_boat",
+    "name": "3. Build the screen frame twice a second and send it to the display",
+    "info": "",
+    "x": 300,
+    "y": 330,
+    "wires": []
+  },
+  {
+    "id": "bd_tick",
+    "type": "inject",
+    "z": "bd_tab_boat",
+    "name": "every 0.5 s",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "0.5",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "1",
+    "topic": "",
+    "payload": "tick",
+    "payloadType": "str",
+    "x": 140,
+    "y": 380,
+    "wires": [
+      [
+        "bd_fn_frame"
+      ]
+    ]
+  },
+  {
+    "id": "bd_fn_frame",
+    "type": "function",
+    "z": "bd_tab_boat",
+    "name": "Build screen frame",
+    "func": "// ================================================================\n// BUILD SCREEN FRAME - runs every 0.5 s and after any race command\n// ================================================================\n// Works out wind angle, race time, distance, average + max speed and\n// sends one JSON message to every connected screen.\n\nconst BOAT_ID = env.get(\"BOAT_ID\") || \"boat1\";\nconst STALE_S = 5;\n\nconst now = Date.now();\nconst b = flow.get(\"boat\") || {};\nlet race = flow.get(\"race\") || { state: \"idle\", dist: 0, timeS: 0, max: 0 };\nconst age = ts => ts ? (now - ts) / 1000 : null;\nconst n360 = a => ((a % 360) + 360) % 360;\nconst n180 = a => { a = n360(a); return a > 180 ? a - 360 : a; };\n\nconst speedAge = age(b.speedTs);\nconst sogFresh = speedAge !== null && speedAge <= STALE_S;\nlet event = null;\n\n// Countdown finished -> race starts\nif (race.state === \"countdown\" && now >= race.startAt) {\n    race.state = \"racing\";\n    race.lastTick = race.startAt;\n    event = { topic: \"sailcoach/\" + BOAT_ID + \"/race/state\", retain: true,\n              payload: { boat: BOAT_ID, event: \"gun\", by: race.source, state: \"racing\",\n                         startAt: race.startAt, endAt: null, t: now } };\n}\n\n// Add up distance and time while racing (only when speed is fresh)\nif (race.state === \"racing\") {\n    const dt = Math.min(5, Math.max(0, (now - (race.lastTick || now)) / 1000));\n    if (sogFresh) {\n        race.dist += b.sog * dt / 3600;      // nautical miles\n        race.timeS += dt;\n        race.max = Math.max(race.max || 0, b.sog);\n    }\n    race.lastTick = now;\n}\nflow.set(\"race\", race);\n\n// Wind: angle relative to the bow (+ = from starboard) and compass direction\nlet windDir = null, windAngle = null;\nif (typeof b.windRaw === \"number\") {\n    if (b.windMode === \"compass\") {\n        windDir = n360(b.windRaw);\n        if (typeof b.heading === \"number\") windAngle = n180(windDir - b.heading);\n    } else {\n        windAngle = n180(b.windRaw);\n        if (typeof b.heading === \"number\") windDir = n360(b.heading + b.windRaw);\n    }\n}\n\nconst avg = race.timeS > 0 ? race.dist / (race.timeS / 3600) : null;\nconst round = (v, d) => typeof v === \"number\" ? Math.round(v * Math.pow(10, d)) / Math.pow(10, d) : null;\n\nmsg = { payload: JSON.stringify({\n    type: \"frame\", t: now, boat: BOAT_ID,\n    heading: round(b.heading, 1),\n    heel: round(b.heel, 1),\n    sog: round(b.sog, 2),\n    wind: { dir: round(windDir, 0), angle: round(windAngle, 0) },\n    race: { state: race.state, startAt: race.startAt || null, endAt: race.endAt || null,\n            source: race.source || null, avg: round(avg, 2),\n            max: (race.state === \"racing\" || race.state === \"finished\") ? round(race.max, 2) : null, dist: round(race.dist, 3) },\n    status: { gps: !!b.gpsFix, headingAge: round(age(b.headingTs), 1),\n              speedAge: round(speedAge, 1), windAge: round(age(b.windTs), 1) }\n}) };\nreturn [msg, event];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 400,
+    "y": 380,
+    "wires": [
+      [
+        "bd_ws_out"
+      ],
+      [
+        "bd_mqtt_state"
+      ]
+    ]
+  },
+  {
+    "id": "bd_ws_out",
+    "type": "websocket out",
+    "z": "bd_tab_boat",
+    "name": "To display",
+    "server": "bd_wslisten",
+    "client": "",
+    "x": 640,
+    "y": 360,
+    "wires": []
+  },
+  {
+    "id": "bd_mqtt_state",
+    "type": "mqtt out",
+    "z": "bd_tab_boat",
+    "name": "Race state (to shore + InfluxDB)",
+    "topic": "",
+    "qos": "1",
+    "retain": "",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "bd_broker",
+    "x": 700,
+    "y": 260,
+    "wires": []
+  },
+  {
+    "id": "bd_c4",
+    "type": "comment",
+    "z": "bd_tab_boat",
+    "name": "Tip: wire 'Race state' into your InfluxDB out node too, so race starts/stops are saved",
+    "info": "",
+    "x": 340,
+    "y": 450,
+    "wires": []
+  }
+]

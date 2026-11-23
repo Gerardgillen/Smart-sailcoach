@@ -1,0 +1,242 @@
+[
+  {
+    "id": "sc_tab_shore",
+    "type": "tab",
+    "label": "Instructor Race Control",
+    "disabled": false,
+    "info": "Press the inject buttons to start/stop races on every boat display.\nChange boat to e.g. \"boat1\" to control one boat."
+  },
+  {
+    "id": "sc_broker",
+    "type": "mqtt-broker",
+    "name": "Mosquitto",
+    "broker": "localhost",
+    "port": "1883",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "closeTopic": "",
+    "willTopic": ""
+  },
+  {
+    "id": "sc_c1",
+    "type": "comment",
+    "z": "sc_tab_shore",
+    "name": "Click the button on the left of each node to send it to the boats",
+    "info": "",
+    "x": 280,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "sc_inj0",
+    "type": "inject",
+    "z": "sc_tab_shore",
+    "name": "Start now (all boats)",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "{\"cmd\":\"start\",\"boat\":\"all\",\"source\":\"shore\"}",
+    "payloadType": "json",
+    "x": 170,
+    "y": 90,
+    "wires": [
+      [
+        "sc_mqtt_out"
+      ]
+    ]
+  },
+  {
+    "id": "sc_inj1",
+    "type": "inject",
+    "z": "sc_tab_shore",
+    "name": "5 min countdown (all)",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "{\"cmd\":\"countdown\",\"seconds\":300,\"boat\":\"all\",\"source\":\"shore\"}",
+    "payloadType": "json",
+    "x": 170,
+    "y": 140,
+    "wires": [
+      [
+        "sc_mqtt_out"
+      ]
+    ]
+  },
+  {
+    "id": "sc_inj2",
+    "type": "inject",
+    "z": "sc_tab_shore",
+    "name": "3 min countdown (all)",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "{\"cmd\":\"countdown\",\"seconds\":180,\"boat\":\"all\",\"source\":\"shore\"}",
+    "payloadType": "json",
+    "x": 170,
+    "y": 190,
+    "wires": [
+      [
+        "sc_mqtt_out"
+      ]
+    ]
+  },
+  {
+    "id": "sc_inj3",
+    "type": "inject",
+    "z": "sc_tab_shore",
+    "name": "1 min countdown (all)",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "{\"cmd\":\"countdown\",\"seconds\":60,\"boat\":\"all\",\"source\":\"shore\"}",
+    "payloadType": "json",
+    "x": 170,
+    "y": 240,
+    "wires": [
+      [
+        "sc_mqtt_out"
+      ]
+    ]
+  },
+  {
+    "id": "sc_inj4",
+    "type": "inject",
+    "z": "sc_tab_shore",
+    "name": "Stop (all boats)",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "{\"cmd\":\"stop\",\"boat\":\"all\",\"source\":\"shore\"}",
+    "payloadType": "json",
+    "x": 170,
+    "y": 290,
+    "wires": [
+      [
+        "sc_mqtt_out"
+      ]
+    ]
+  },
+  {
+    "id": "sc_inj5",
+    "type": "inject",
+    "z": "sc_tab_shore",
+    "name": "Reset (all boats)",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "{\"cmd\":\"reset\",\"boat\":\"all\",\"source\":\"shore\"}",
+    "payloadType": "json",
+    "x": 170,
+    "y": 340,
+    "wires": [
+      [
+        "sc_mqtt_out"
+      ]
+    ]
+  },
+  {
+    "id": "sc_mqtt_out",
+    "type": "mqtt out",
+    "z": "sc_tab_shore",
+    "name": "sailcoach/race/cmd",
+    "topic": "sailcoach/race/cmd",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "sc_broker",
+    "x": 470,
+    "y": 200,
+    "wires": []
+  },
+  {
+    "id": "sc_mqtt_state",
+    "type": "mqtt in",
+    "z": "sc_tab_shore",
+    "name": "Race state from boats",
+    "topic": "sailcoach/+/race/state",
+    "qos": "1",
+    "datatype": "auto-detect",
+    "broker": "sc_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 170,
+    "y": 430,
+    "wires": [
+      [
+        "sc_debug"
+      ]
+    ]
+  },
+  {
+    "id": "sc_debug",
+    "type": "debug",
+    "z": "sc_tab_shore",
+    "name": "Race state",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": true,
+    "complete": "payload.state",
+    "targetType": "msg",
+    "statusVal": "payload.state",
+    "statusType": "auto",
+    "x": 420,
+    "y": 430,
+    "wires": []
+  }
+]
