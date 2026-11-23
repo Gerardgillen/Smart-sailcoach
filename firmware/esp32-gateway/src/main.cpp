@@ -1,9 +1,9 @@
 // ─────────────────────────────────────────────────────────────────
 //  ESP32 dual-Nicla BLE → MQTT gateway
 //
-//  NiclaMain (hull) ─┐
+//  hull ─┐
 //                    ├─ BLE ─► ESP32 ─ Wi-Fi/MQTT ─► Raspberry Pi (Node-RED)
-//  NiclaBoom (boom) ─┘
+//  boom ─┘
 //
 //  Both Niclas send 20-byte packets:
 //    ver | acc | RV quat (4×int16) | GRV quat (4×int16) | seq(uint16)
@@ -13,12 +13,12 @@
 //  The Nicla disconnect test sends packet v4 immediately before disconnecting.
 //
 //  MQTT topics published:
-//    nicla/01/orientation  {"heading","roll","pitch","qw".."qz","gw".."gz","acc","seq","ms"}
+//    raw/hull  {"heading_deg","heel_deg","pitch_deg","qw".."qz","cal_acc","seq","uptime_ms"}
 //                          (heading/roll/pitch keep your existing UI working)
-//    nicla/01/boom         {"qw".."qz","gw".."gz","acc","seq","ms"}
-//    nicla/01/acceleration {"ax","ay","az","ax_g","ay_g","az_g","seq","ms"}
+//    raw/boom  {"qw".."qz","cal_acc","seq","uptime_ms"}
+//    raw/accel {"ax_g","ay_g","az_g","seq","uptime_ms"}
 //    q* = RV (compass) quaternion, g* = GRV (gyro-only) quaternion
-//    nicla/01/status       link health, every 2 s (retained, with Last Will)
+//    gw/status link health, every 2 s (retained, with Last Will)
 //
 //  Libraries: NimBLE-Arduino 2.x, PubSubClient
 // ─────────────────────────────────────────────────────────────────
@@ -53,41 +53,40 @@ const WifiCredential WIFI_NETWORKS[] = {
 const size_t WIFI_NETWORK_COUNT =
     sizeof(WIFI_NETWORKS) / sizeof(WIFI_NETWORKS[0]);
 
-// ── WindVane Encoder ──────────────────────────────────────────────
-constexpr int SDA_PIN = 21;
-constexpr int SCL_PIN = 22;
+// ── Wind vane encoder ──────────────────────────────────────────────
+constexpr int VANE_SDA_PIN = 21;
+constexpr int VANE_SCL_PIN = 22;
 
 constexpr uint8_t AS5600_ADDR = 0x36;
-constexpr uint8_t STATUS_REG = 0x0B;
-constexpr uint8_t RAW_ANGLE_REG = 0x0C;
+constexpr uint8_t AS5600_STATUS_REG = 0x0B;
+constexpr uint8_t AS5600_RAW_ANGLE_REG = 0x0C;
 
-float bowOffsetDeg = 0.0f;
-float windAngle = 0.0f;
-float windSensorAngle = 0.0f;
-uint16_t windRawAngle = 0;
-bool windAngleValid = false;
-uint32_t lastEncoderRead = 0;
+float vaneSensorDeg = 0.0f;
+uint16_t vaneRaw = 0;
+bool vaneValid = false;
+uint32_t lastVaneReadMs = 0;
 
 // ── GPS ───────────────────────────────────────────────────────────
-const int RX_Pin = 16;
-const int TX_Pin = 17;
-TinyGPSPlus gpsModule;
-const int GPS_Baud_Rate = 9600;
-
-HardwareSerial gpsSerialPort(2);
+constexpr int GPS_RX_PIN = 16;
+constexpr int GPS_TX_PIN = 17;
+constexpr int GPS_BAUD = 9600;
+TinyGPSPlus gps;
+HardwareSerial gpsSerial(2);
 
 // ── MQTT ─────────────────────────────────────────────────────────
-const char *MQTT_HOST = "172.31.26.40 ";  // Raspberry Pi
+const char *MQTT_HOST = "172.31.26.40";  // Raspberry Pi
 const int   MQTT_PORT = 1883;
 const char *MQTT_USER = "";
 const char *MQTT_PASSWORD = "";
-const char *MQTT_CLIENT_ID    = "esp32-dual-nicla-gw";
-const char *TOPIC_ORIENT      = "nicla/01/orientation";
-const char *TOPIC_BOOM        = "nicla/01/boom";       // was "Boom Angle"
-const char *TOPIC_ACCEL       = "nicla/01/acceleration";
-const char *TOPIC_STATUS      = "nicla/01/status";
-const char *TOPIC_GPS         = "GPS/01/loc";
-const char *TOPIC_ENCODER     = "Encoder/01/data";
+char MQTT_CLIENT_ID[32];
+char ESP32_MAC[13];
+const char *TOPIC_HULL        = "raw/hull";
+const char *TOPIC_BOOM        = "raw/boom";
+const char *TOPIC_ACCEL       = "raw/accel";
+const char *TOPIC_STATUS      = "gw/status";
+const char *TOPIC_GPS         = "raw/gps";
+const char *TOPIC_VANE        = "raw/vane";
+const char *FW_VERSION        = "1.0.0";
 
 // ── Timing ───────────────────────────────────────────────────────
 const uint32_t SCAN_TIME_MS       = 5000;  // one discovery scan
@@ -119,13 +118,20 @@ struct Peer {
   uint32_t seq = 0;
   uint16_t orientationSeq = 0;
   uint16_t accelSeq = 0;
+  uint16_t lastSeq = 0;
+  bool seqInitialized = false;
+  uint32_t drops = 0;
+  uint32_t orientationUptimeMs = 0;
+  uint32_t accelUptimeMs = 0;
   uint32_t lastRxMs = 0;
   uint32_t rxCount = 0;      // packets received since last status
   uint32_t badCount = 0;     // wrong-length / invalid packets
   uint32_t disconnectTestCount = 0;
   bool fresh = false;
   bool accelFresh = false;
-  uint32_t lastPubMs = 0;
+  uint32_t hullLastPubMs = 0;
+  uint32_t boomLastPubMs = 0;
+  uint32_t accelLastPubMs = 0;
   int lastDisconnectReason = 0;
   uint32_t disconnects = 0;
 
@@ -133,11 +139,11 @@ struct Peer {
       : name(n), svcUuid(s), chrUuid(c) {}
 };
 
-Peer orient("NiclaMain", "e905de3e-0000-44de-92c4-bb6e0bbb0212",
+Peer hull("hull", "e905de3e-0000-44de-92c4-bb6e0bbb0212",
             "917649a1-d98e-11e5-9eec-0222a5d5c51b");
-Peer boom("NiclaBoom", "a7c1b3f0-1234-4abc-9def-1a2b3c4d5e6f",
+Peer boom("boom", "a7c1b3f0-1234-4abc-9def-1a2b3c4d5e6f",
           "b8d2c4e1-5678-4bcd-aefc-6f7e8d9c0a1b");
-Peer *peers[] = {&orient, &boom};
+Peer *peers[] = {&hull, &boom};
 
 WiFiClient wifiClient;
 PubSubClient mqtt(wifiClient);
@@ -175,40 +181,45 @@ bool as5600Read(uint8_t reg, uint8_t *buf, uint8_t count) {
   return true;
 }
 
-void readWindAngle() {
+void readVane() {
   uint32_t now = millis();
-  if (now - lastEncoderRead < ENCODER_READ_MS) return;
-  lastEncoderRead = now;
+  if (now - lastVaneReadMs < ENCODER_READ_MS) return;
+  lastVaneReadMs = now;
 
   uint8_t status;
-  if (!as5600Read(STATUS_REG, &status, 1)) {
-    windAngleValid = false;
+  if (!as5600Read(AS5600_STATUS_REG, &status, 1)) {
+    vaneValid = false;
     return;
   }
 
   if (!(status & 0x20)) {
-    windAngleValid = false;
+    vaneValid = false;
     return;
   }
 
   uint8_t bytes[2];
-  if (!as5600Read(RAW_ANGLE_REG, bytes, 2)) {
-    windAngleValid = false;
+  if (!as5600Read(AS5600_RAW_ANGLE_REG, bytes, 2)) {
+    vaneValid = false;
     return;
   }
 
-  windRawAngle = ((uint16_t(bytes[0]) << 8) | bytes[1]) & 0x0FFF;
-  windSensorAngle = windRawAngle * (360.0f / 4096.0f);
-  windAngle = fmodf(windSensorAngle - bowOffsetDeg + 540.0f, 360.0f) - 180.0f;
-  windAngleValid = true;
+  vaneRaw = ((uint16_t(bytes[0]) << 8) | bytes[1]) & 0x0FFF;
+  vaneSensorDeg = vaneRaw * (360.0f / 4096.0f);
+  vaneValid = true;
 }
 
 // ── Notification handling (runs in the NimBLE task) ─────────────
 void handlePacket(Peer &p, const uint8_t *data, size_t len) {
-  if (len != 20) { p.badCount++; return; }
+  if (len != 20) {
+    portENTER_CRITICAL(&p.mux);
+    p.badCount++;
+    portEXIT_CRITICAL(&p.mux);
+    return;
+  }
 
   uint16_t seq;
   memcpy(&seq, data + 18, 2);
+  uint32_t arrivalMs = millis();
 
   if (data[0] == 2) {
     float q[8];
@@ -221,15 +232,28 @@ void handlePacket(Peer &p, const uint8_t *data, size_t len) {
     for (int k = 0; k < 2; k++) {
       const float *v = q + 4 * k;
       float n = v[0]*v[0] + v[1]*v[1] + v[2]*v[2] + v[3]*v[3];
-      if (n < 0.8f || n > 1.2f) { p.badCount++; return; }
+      if (n < 0.8f || n > 1.2f) {
+        portENTER_CRITICAL(&p.mux);
+        p.badCount++;
+        portEXIT_CRITICAL(&p.mux);
+        return;
+      }
     }
 
     portENTER_CRITICAL(&p.mux);
+    if (p.seqInitialized) {
+      uint16_t delta = seq - p.lastSeq;
+      if (delta > 1) p.drops += delta - 1;
+    } else {
+      p.seqInitialized = true;
+    }
+    p.lastSeq = seq;
     memcpy(p.q, q, sizeof(q));
     p.acc = data[1];
     p.orientationSeq = seq;
     p.seq = seq;
-    p.lastRxMs = millis();
+    p.orientationUptimeMs = arrivalMs;
+    p.lastRxMs = arrivalMs;
     p.rxCount++;
     p.fresh = true;
     portEXIT_CRITICAL(&p.mux);
@@ -238,21 +262,33 @@ void handlePacket(Peer &p, const uint8_t *data, size_t len) {
     memcpy(accel, data + 2, sizeof(accel));
 
     portENTER_CRITICAL(&p.mux);
+    if (p.seqInitialized) {
+      uint16_t delta = seq - p.lastSeq;
+      if (delta > 1) p.drops += delta - 1;
+    } else {
+      p.seqInitialized = true;
+    }
+    p.lastSeq = seq;
     memcpy(p.accel, accel, sizeof(accel));
     p.accelSeq = seq;
     p.seq = seq;
-    p.lastRxMs = millis();
+    p.accelUptimeMs = arrivalMs;
+    p.lastRxMs = arrivalMs;
     p.rxCount++;
     p.accelFresh = true;
     portEXIT_CRITICAL(&p.mux);
   } else if (data[0] == 4) {
     uint32_t connectedFor;
     memcpy(&connectedFor, data + 2, sizeof(connectedFor));
+    portENTER_CRITICAL(&p.mux);
     p.disconnectTestCount++;
+    portEXIT_CRITICAL(&p.mux);
     Serial.printf("[%s] disconnect test packet, connected_ms=%lu\n",
                   p.name, (unsigned long)connectedFor);
   } else {
+    portENTER_CRITICAL(&p.mux);
     p.badCount++;
+    portEXIT_CRITICAL(&p.mux);
   }
 }
 
@@ -270,15 +306,23 @@ class ClientCB : public NimBLEClientCallbacks {
   }
   void onDisconnect(NimBLEClient *, int reason) override {
     peer.subscribed = false;
+    portENTER_CRITICAL(&peer.mux);
     peer.lastDisconnectReason = reason;
     peer.disconnects++;
+    peer.drops = 0;
+    peer.seqInitialized = false;
+    peer.lastSeq = 0;
+    peer.fresh = false;
+    peer.accelFresh = false;
+    peer.rxCount = 0;
+    portEXIT_CRITICAL(&peer.mux);
     Serial.printf("[%s] DISCONNECTED, reason=%d (%s)\n", peer.name, reason,
                   NimBLEUtils::returnCodeToString(reason));
   }
  private:
   Peer &peer;
 };
-ClientCB orientCB(orient), boomCB(boom);
+ClientCB hullCB(hull), boomCB(boom);
 
 // ── Scanning ─────────────────────────────────────────────────────
 class ScanCB : public NimBLEScanCallbacks {
@@ -308,7 +352,7 @@ bool connectPeer(Peer &p) {
   if (!p.client) {
     p.client = NimBLEDevice::createClient();
     p.client->setClientCallbacks(&p == &boom ? (NimBLEClientCallbacks *)&boomCB
-                                             : (NimBLEClientCallbacks *)&orientCB,
+                                             : (NimBLEClientCallbacks *)&hullCB,
                                  false);
     p.client->setConnectTimeout(CONNECT_TIMEOUT_MS);
     // interval 15–30 ms, latency 0, supervision timeout 4 s (units of 10 ms).
@@ -441,35 +485,66 @@ void manageNetwork() {
 }
 
 // ── Publishing ───────────────────────────────────────────────────
-bool takeSample(Peer &p, float q[8], uint8_t &acc, uint32_t &seq) {
-  if (!p.fresh || millis() - p.lastPubMs < PUBLISH_MIN_MS) return false;
+bool takeHull(Peer &p, float q[8], uint8_t &acc, uint32_t &seq,
+              uint32_t &uptimeMs) {
+  uint32_t now = millis();
+  if (now - p.hullLastPubMs < PUBLISH_MIN_MS) return false;
   portENTER_CRITICAL(&p.mux);
+  if (!p.fresh) {
+    portEXIT_CRITICAL(&p.mux);
+    return false;
+  }
   memcpy(q, p.q, 8 * sizeof(float));
   acc = p.acc;
   seq = p.orientationSeq;
+  uptimeMs = p.orientationUptimeMs;
   p.fresh = false;
   portEXIT_CRITICAL(&p.mux);
-  p.lastPubMs = millis();
+  p.hullLastPubMs = now;
   return true;
 }
 
-bool takeAcceleration(Peer &p, int16_t accel[3], uint32_t &seq) {
-  if (!p.accelFresh || millis() - p.lastPubMs < PUBLISH_MIN_MS) return false;
+bool takeBoom(Peer &p, float q[8], uint8_t &acc, uint32_t &seq,
+              uint32_t &uptimeMs) {
+  uint32_t now = millis();
+  if (now - p.boomLastPubMs < PUBLISH_MIN_MS) return false;
   portENTER_CRITICAL(&p.mux);
+  if (!p.fresh) {
+    portEXIT_CRITICAL(&p.mux);
+    return false;
+  }
+  memcpy(q, p.q, 8 * sizeof(float));
+  acc = p.acc;
+  seq = p.orientationSeq;
+  uptimeMs = p.orientationUptimeMs;
+  p.fresh = false;
+  portEXIT_CRITICAL(&p.mux);
+  p.boomLastPubMs = now;
+  return true;
+}
+
+bool takeAcceleration(Peer &p, int16_t accel[3], uint32_t &seq,
+                      uint32_t &uptimeMs) {
+  uint32_t now = millis();
+  if (now - p.accelLastPubMs < PUBLISH_MIN_MS) return false;
+  portENTER_CRITICAL(&p.mux);
+  if (!p.accelFresh) {
+    portEXIT_CRITICAL(&p.mux);
+    return false;
+  }
   memcpy(accel, p.accel, sizeof(p.accel));
   seq = p.accelSeq;
+  uptimeMs = p.accelUptimeMs;
   p.accelFresh = false;
   portEXIT_CRITICAL(&p.mux);
-  p.lastPubMs = millis();
+  p.accelLastPubMs = now;
   return true;
 }
 
-// writes ,"qw":..,"qx":..,"qy":..,"qz":..,"gw":..,"gx":..,"gy":..,"gz":..
-int writeQuats(char *dst, size_t size, const float q[8]) {
+int writeRvQuats(char *dst, size_t size, const float q[8]) {
   return snprintf(dst, size,
-                  "\"qw\":%.5f,\"qx\":%.5f,\"qy\":%.5f,\"qz\":%.5f,"
-                  "\"gw\":%.5f,\"gx\":%.5f,\"gy\":%.5f,\"gz\":%.5f",
-                  q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]);
+                  "\"qw\":%.5f,\"qx\":%.5f,\"qy\":%.5f,\"qz\":%.5f",
+                  q[0], q[1], q[2], q[3]);
 }
 
 void publishData() {
@@ -479,37 +554,36 @@ void publishData() {
   int16_t accel[3];
   uint8_t acc;
   uint32_t seq;
+  uint32_t uptimeMs;
 
-  if (takeAcceleration(orient, accel, seq)) {
+  if (takeAcceleration(hull, accel, seq, uptimeMs)) {
     float ax = accel[0] / 1000.0f;
     float ay = accel[1] / 1000.0f;
     float az = accel[2] / 1000.0f;
     snprintf(payload, sizeof(payload),
-             "{\"ax\":%d,\"ay\":%d,\"az\":%d,"
-             "\"ax_g\":%.5f,\"ay_g\":%.5f,\"az_g\":%.5f,"
-             "\"seq\":%lu,\"ms\":%lu}",
-             accel[0], accel[1], accel[2], ax, ay, az,
-             (unsigned long)seq, (unsigned long)millis());
+             "{\"ax_g\":%.5f,\"ay_g\":%.5f,\"az_g\":%.5f,"
+             "\"seq\":%lu,\"uptime_ms\":%lu}",
+             ax, ay, az, (unsigned long)seq, (unsigned long)uptimeMs);
     mqtt.publish(TOPIC_ACCEL, payload);
   }
 
-  if (takeSample(orient, q, acc, seq)) {
+  if (takeHull(hull, q, acc, seq, uptimeMs)) {
     float heading, roll, pitch;
-    quatToEuler(q, heading, roll, pitch);    // RV part, for your old UI
+    quatToEuler(q, heading, roll, pitch);
     int n = snprintf(payload, sizeof(payload),
-                     "{\"heading\":%.2f,\"roll\":%.2f,\"pitch\":%.2f,",
+                     "{\"heading_deg\":%.2f,\"heel_deg\":%.2f,\"pitch_deg\":%.2f,",
                      heading, roll, pitch);
-    n += writeQuats(payload + n, sizeof(payload) - n, q);
-    snprintf(payload + n, sizeof(payload) - n, ",\"acc\":%u,\"seq\":%lu,\"ms\":%lu}",
-             acc, (unsigned long)seq, (unsigned long)millis());
-    mqtt.publish(TOPIC_ORIENT, payload);
+    n += writeRvQuats(payload + n, sizeof(payload) - n, q);
+    snprintf(payload + n, sizeof(payload) - n, ",\"cal_acc\":%u,\"seq\":%lu,\"uptime_ms\":%lu}",
+             acc, (unsigned long)seq, (unsigned long)uptimeMs);
+    mqtt.publish(TOPIC_HULL, payload);
   }
 
-  if (takeSample(boom, q, acc, seq)) {
+  if (takeBoom(boom, q, acc, seq, uptimeMs)) {
     int n = snprintf(payload, sizeof(payload), "{");
-    n += writeQuats(payload + n, sizeof(payload) - n, q);
-    snprintf(payload + n, sizeof(payload) - n, ",\"acc\":%u,\"seq\":%lu,\"ms\":%lu}",
-             acc, (unsigned long)seq, (unsigned long)millis());
+    n += writeRvQuats(payload + n, sizeof(payload) - n, q);
+    snprintf(payload + n, sizeof(payload) - n, ",\"cal_acc\":%u,\"seq\":%lu,\"uptime_ms\":%lu}",
+             acc, (unsigned long)seq, (unsigned long)uptimeMs);
     mqtt.publish(TOPIC_BOOM, payload);
   }
 }
@@ -520,69 +594,91 @@ void publishStatus() {
   float secs = (now - lastStatus) / 1000.0f;
   lastStatus = now;
 
-  char line[384];
-  int n = snprintf(line, sizeof(line), "{\"online\":true,\"wifi_rssi\":%d", WiFi.RSSI());
+  char line[512];
+  int n = snprintf(line, sizeof(line),
+                   "{\"online\":true,\"fw\":\"%s\",\"mac\":\"%s\",\"uptime_ms\":%lu,"
+                   "\"wifi_rssi_dbm\":%d",
+                   FW_VERSION, ESP32_MAC, (unsigned long)now,
+                   WiFi.RSSI());
   for (Peer *p : peers) {
     bool c = isConnected(*p);
-    n += snprintf(line + n, sizeof(line) - n,
-                  ",\"%s\":{\"connected\":%s,\"hz\":%.1f,\"age_ms\":%lu,"
-                  "\"rssi\":%d,\"bad\":%lu,\"drops\":%lu,\"last_reason\":%d}",
-                  p->name, c ? "true" : "false", p->rxCount / secs,
-                  (unsigned long)(now - p->lastRxMs), c ? p->client->getRssi() : 0,
-                  (unsigned long)p->badCount, (unsigned long)p->disconnects,
-                  p->lastDisconnectReason);
-    Serial.printf("[STATUS] %s conn=%d hz=%.1f seq=%lu bad=%lu drops=%lu\n",
-                  p->name, c, p->rxCount / secs, (unsigned long)p->seq,
-                  (unsigned long)p->badCount, (unsigned long)p->disconnects);
+    uint32_t rxCount, badCount, drops, disconnects, lastRxMs;
+    int lastReason;
+    portENTER_CRITICAL(&p->mux);
+    rxCount = p->rxCount;
+    badCount = p->badCount;
+    drops = p->drops;
+    disconnects = p->disconnects;
+    lastRxMs = p->lastRxMs;
+    lastReason = p->lastDisconnectReason;
     p->rxCount = 0;
+    portEXIT_CRITICAL(&p->mux);
+
+    n += snprintf(line + n, sizeof(line) - n,
+                  ",\"%s\":{\"connected\":%s,\"rate_hz\":%.1f,\"age_ms\":%lu,"
+                  "\"rssi_dbm\":%d,\"bad\":%lu,\"drops\":%lu,\"disconnects\":%lu,"
+                  "\"last_reason\":%d}",
+                  p->name, c ? "true" : "false", rxCount / secs,
+                  (unsigned long)(c ? now - lastRxMs : 0),
+                  c ? p->client->getRssi() : 0,
+                  (unsigned long)badCount, (unsigned long)drops,
+                  (unsigned long)disconnects, lastReason);
+    Serial.printf("[STATUS] %s conn=%d hz=%.1f bad=%lu drops=%lu disconnects=%lu\n",
+                  p->name, c, rxCount / secs,
+                  (unsigned long)badCount, (unsigned long)drops,
+                  (unsigned long)disconnects);
   }
   snprintf(line + n, sizeof(line) - n, "}");
   if (mqtt.connected()) mqtt.publish(TOPIC_STATUS, line, true);
 }
 
-void publishEncoderData() {
-  static uint32_t lastEncoderPublish = 0;
+void publishVane() {
+  static uint32_t lastVanePublish = 0;
   uint32_t now = millis();
-  if (!mqtt.connected() || now - lastEncoderPublish < ENCODER_READ_MS) return;
-  lastEncoderPublish = now;
+  if (!mqtt.connected() || now - lastVanePublish < ENCODER_READ_MS) return;
+  lastVanePublish = now;
 
   char payload[160];
-  int n = snprintf(payload, sizeof(payload),
-                   "{\"angle_deg\":%.2f,\"valid\":%s,"
-                   "\"raw\":%u,\"sensor_deg\":%.2f,\"ms\":%lu}",
-                   windAngle, windAngleValid ? "true" : "false",
-                   windRawAngle, windSensorAngle, (unsigned long)now);
+  int n;
+  if (!vaneValid) {
+    n = snprintf(payload, sizeof(payload),
+                 "{\"valid\":false,\"uptime_ms\":%lu}", (unsigned long)now);
+  } else {
+    n = snprintf(payload, sizeof(payload),
+                 "{\"valid\":true,\"raw\":%u,\"sensor_deg\":%.2f,\"uptime_ms\":%lu}",
+                 vaneRaw, vaneSensorDeg, (unsigned long)now);
+  }
   if (n <= 0 || static_cast<size_t>(n) >= sizeof(payload)) return;
 
-  mqtt.publish(TOPIC_ENCODER, payload);
+  mqtt.publish(TOPIC_VANE, payload);
 }
 
-void displayGPSData() {
-  while (gpsSerialPort.available() > 0) {
-    gpsModule.encode(gpsSerialPort.read());
+void handleGps() {
+  while (gpsSerial.available() > 0) {
+    gps.encode(gpsSerial.read());
   }
 
   uint32_t now = millis();
   if (now - lastGpsSerial >= GPS_SERIAL_MS) {
     lastGpsSerial = now;
-    if (gpsModule.location.isValid()) {
+    if (gps.location.isValid()) {
       Serial.printf(
           "[GPS] lat=%.6f lon=%.6f alt=%.2fm sats=%lu hdop=%.2f "
           "date=%04u-%02u-%02u time=%02u:%02u:%02u.%02u\n",
-          gpsModule.location.lat(), gpsModule.location.lng(),
-          gpsModule.altitude.isValid() ? gpsModule.altitude.meters() : 0.0,
-          gpsModule.satellites.isValid() ? gpsModule.satellites.value() : 0,
-          gpsModule.hdop.isValid() ? gpsModule.hdop.hdop() : 0.0,
-          gpsModule.date.isValid() ? gpsModule.date.year() : 0,
-          gpsModule.date.isValid() ? gpsModule.date.month() : 0,
-          gpsModule.date.isValid() ? gpsModule.date.day() : 0,
-          gpsModule.time.isValid() ? gpsModule.time.hour() : 0,
-          gpsModule.time.isValid() ? gpsModule.time.minute() : 0,
-          gpsModule.time.isValid() ? gpsModule.time.second() : 0,
-          gpsModule.time.isValid() ? gpsModule.time.centisecond() : 0);
+          gps.location.lat(), gps.location.lng(),
+          gps.altitude.isValid() ? gps.altitude.meters() : 0.0,
+          gps.satellites.isValid() ? gps.satellites.value() : 0,
+          gps.hdop.isValid() ? gps.hdop.hdop() : 0.0,
+          gps.date.isValid() ? gps.date.year() : 0,
+          gps.date.isValid() ? gps.date.month() : 0,
+          gps.date.isValid() ? gps.date.day() : 0,
+          gps.time.isValid() ? gps.time.hour() : 0,
+          gps.time.isValid() ? gps.time.minute() : 0,
+          gps.time.isValid() ? gps.time.second() : 0,
+          gps.time.isValid() ? gps.time.centisecond() : 0);
     } else {
       Serial.printf("[GPS] waiting for location fix (chars=%lu)\n",
-                    (unsigned long)gpsModule.charsProcessed());
+                    (unsigned long)gps.charsProcessed());
     }
   }
 
@@ -590,40 +686,41 @@ void displayGPSData() {
     return;
   }
 
-  bool locationValid = gpsModule.location.isValid();
-  bool altitudeValid = gpsModule.altitude.isValid();
-  bool dateValid = gpsModule.date.isValid();
-  bool timeValid = gpsModule.time.isValid();
-  bool satellitesValid = gpsModule.satellites.isValid();
-  bool hdopValid = gpsModule.hdop.isValid();
+  bool locationValid = gps.location.isValid();
+  char payload[512];
+  int n = snprintf(payload, sizeof(payload), "{\"fix\":%s",
+                   locationValid ? "true" : "false");
 
-  char payload[256];
-  int n = snprintf(
-      payload, sizeof(payload),
-      "{\"location_valid\":%s,\"latitude\":%.6f,\"longitude\":%.6f,"
-      "\"altitude_valid\":%s,\"altitude_m\":%.2f,"
-      "\"date_valid\":%s,\"date\":\"%04u-%02u-%02u\","
-      "\"time_valid\":%s,\"time\":\"%02u:%02u:%02u.%02u\","
-      "\"satellites_valid\":%s,\"satellites\":%lu,"
-      "\"hdop_valid\":%s,\"hdop\":%.2f}",
-      locationValid ? "true" : "false",
-      locationValid ? gpsModule.location.lat() : 0.0,
-      locationValid ? gpsModule.location.lng() : 0.0,
-      altitudeValid ? "true" : "false",
-      altitudeValid ? gpsModule.altitude.meters() : 0.0,
-      dateValid ? "true" : "false",
-      dateValid ? gpsModule.date.year() : 0,
-      dateValid ? gpsModule.date.month() : 0,
-      dateValid ? gpsModule.date.day() : 0,
-      timeValid ? "true" : "false",
-      timeValid ? gpsModule.time.hour() : 0,
-      timeValid ? gpsModule.time.minute() : 0,
-      timeValid ? gpsModule.time.second() : 0,
-      timeValid ? gpsModule.time.centisecond() : 0,
-      satellitesValid ? "true" : "false",
-      satellitesValid ? gpsModule.satellites.value() : 0,
-      hdopValid ? "true" : "false",
-      hdopValid ? gpsModule.hdop.hdop() : 0.0);
+  if (locationValid) {
+    n += snprintf(payload + n, sizeof(payload) - n,
+                  ",\"lat\":%.6f,\"lon\":%.6f",
+                  gps.location.lat(), gps.location.lng());
+  }
+  if (gps.speed.isValid()) {
+    n += snprintf(payload + n, sizeof(payload) - n,
+                  ",\"sog_kn\":%.2f", gps.speed.knots());
+  }
+  if (gps.course.isValid()) {
+    n += snprintf(payload + n, sizeof(payload) - n,
+                  ",\"cog_deg\":%.2f", gps.course.deg());
+  }
+  if (gps.satellites.isValid()) {
+    n += snprintf(payload + n, sizeof(payload) - n,
+                  ",\"sats\":%lu",
+                  (unsigned long)gps.satellites.value());
+  }
+  if (gps.hdop.isValid()) {
+    n += snprintf(payload + n, sizeof(payload) - n,
+                  ",\"hdop\":%.2f", gps.hdop.hdop());
+  }
+  if (gps.date.isValid() && gps.time.isValid()) {
+    n += snprintf(payload + n, sizeof(payload) - n,
+                  ",\"utc\":\"%04u-%02u-%02uT%02u:%02u:%02uZ\"",
+                  gps.date.year(), gps.date.month(), gps.date.day(),
+                  gps.time.hour(), gps.time.minute(), gps.time.second());
+  }
+  n += snprintf(payload + n, sizeof(payload) - n,
+                ",\"uptime_ms\":%lu}", (unsigned long)now);
 
   if (n <= 0 || static_cast<size_t>(n) >= sizeof(payload)) {
     return;
@@ -640,8 +737,13 @@ void displayGPSData() {
 // ── Arduino entry points ─────────────────────────────────────────
 void setup() {
   Serial.begin(115200);
-  Wire.begin(SDA_PIN, SCL_PIN, 100000);
+  Wire.begin(VANE_SDA_PIN, VANE_SCL_PIN, 100000);
   WiFi.mode(WIFI_STA);
+  String mac = WiFi.macAddress();
+  mac.toLowerCase();
+  mac.replace(":", "");
+  snprintf(ESP32_MAC, sizeof(ESP32_MAC), "%s", mac.c_str());
+  snprintf(MQTT_CLIENT_ID, sizeof(MQTT_CLIENT_ID), "esp32-gw-%s", ESP32_MAC);
   // NOTE: do NOT call WiFi.setSleep(false) – Wi-Fi modem sleep is required
   // when Wi-Fi and BLE share the ESP32 radio.
   lastWifiTry = millis() - RETRY_GAP_MS;
@@ -660,17 +762,17 @@ void setup() {
   scan->setWindow(60);
 
   // Start the GPS serial port
-  gpsSerialPort.begin(GPS_Baud_Rate, SERIAL_8N1, RX_Pin, TX_Pin);
+  gpsSerial.begin(GPS_BAUD, SERIAL_8N1, GPS_RX_PIN, GPS_TX_PIN);
 
 }
 
 void loop() {
   manageNetwork();
   manageBle();
-  readWindAngle();
-  displayGPSData();
+  readVane();
+  handleGps();
   publishData();
-  publishEncoderData();
+  publishVane();
   publishStatus();
   delay(5);
 }

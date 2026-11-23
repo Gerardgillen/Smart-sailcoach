@@ -32,8 +32,8 @@ The GPS uses ESP32 hardware serial port 2:
 
 | GPS signal | ESP32 pin |
 | --- | ---: |
-| GPS TX | GPIO 16 (`RX_Pin`) |
-| GPS RX | GPIO 17 (`TX_Pin`) |
+| GPS TX | GPIO 16 (`GPS_RX_PIN`) |
+| GPS RX | GPIO 17 (`GPS_TX_PIN`) |
 
 The GPS baud rate is `9600`.
 
@@ -104,38 +104,35 @@ password values.
 
 | Topic | Retained | Purpose |
 | --- | --- | --- |
-| `nicla/01/orientation` | No | `NiclaMain` orientation |
-| `nicla/01/boom` | No | `NiclaBoom` orientation |
-| `nicla/01/acceleration` | No | `NiclaMain` acceleration |
-| `nicla/01/status` | Yes | Gateway and BLE link health |
-| `GPS/01/loc` | No | Valid GPS location data |
-| `Encoder/01/data` | No | AS5600 wind vane angle |
+| `raw/hull` | No | Hull orientation and compass quaternion |
+| `raw/boom` | No | Boom orientation quaternion |
+| `raw/accel` | No | Hull acceleration |
+| `raw/vane` | No | AS5600 vane reading |
+| `raw/gps` | No | Valid GPS fields |
+| `gw/status` | Yes | Gateway and BLE link health |
 
-### Orientation
+### Hull
 
-`nicla/01/orientation` publishes the calculated Euler angles and both
-quaternions:
+`raw/hull` publishes Euler angles and the compass (RV) quaternion:
 
 ```json
 {
-  "heading": 123.45,
-  "roll": 1.23,
-  "pitch": -4.56,
+  "heading_deg": 123.45,
+  "heel_deg": 1.23,
+  "pitch_deg": -4.56,
   "qw": 0.99,
   "qx": 0.01,
   "qy": 0.02,
   "qz": 0.03,
-  "gw": 0.98,
-  "gx": 0.04,
-  "gy": 0.05,
-  "gz": 0.06,
-  "acc": 3,
+  "cal_acc": 3,
   "seq": 42,
-  "ms": 123456
+  "uptime_ms": 123456
 }
 ```
 
-`nicla/01/boom` publishes the two quaternions and the packet metadata:
+### Boom
+
+`raw/boom` publishes the boom RV quaternion and packet metadata:
 
 ```json
 {
@@ -143,86 +140,67 @@ quaternions:
   "qx": 0.01,
   "qy": 0.02,
   "qz": 0.03,
-  "gw": 0.98,
-  "gx": 0.04,
-  "gy": 0.05,
-  "gz": 0.06,
-  "acc": 3,
+  "cal_acc": 3,
   "seq": 42,
-  "ms": 123456
+  "uptime_ms": 123456
 }
 ```
-
-Orientation and boom messages are rate-limited to a maximum of 20 messages per
-second per peer.
 
 ### Acceleration
 
-`nicla/01/acceleration` publishes raw accelerometer values in mg and converted
-values in g:
+`raw/accel` publishes acceleration in g:
 
 ```json
 {
-  "ax": 0,
-  "ay": 0,
-  "az": 1000,
   "ax_g": 0.0,
   "ay_g": 0.0,
   "az_g": 1.0,
   "seq": 43,
-  "ms": 123456
+  "uptime_ms": 123456
 }
 ```
 
 ### Status
 
-The retained status message includes `online`, `wifi_rssi`, and one object for
-each BLE peer. Each peer object includes connection state, received packet
-rate, sample age, BLE RSSI, invalid packet count, disconnect count, and the
-last disconnect reason. The gateway publishes status every two seconds and
-uses an MQTT Last Will message of `{"online":false}`.
+The retained `gw/status` message includes `online`, `fw`, `mac`, `uptime_ms`,
+`wifi_rssi_dbm`, and `hull`/`boom` objects. Peer objects include `connected`,
+`rate_hz`, `age_ms`, `rssi_dbm`, `bad`, `drops`, `disconnects`, and
+`last_reason`. The gateway publishes status every two seconds and uses an MQTT
+Last Will message of `{"online":false}`.
 
 ### GPS
 
-`GPS/01/loc` is published once per second whenever MQTT is connected. The
-message is sent even before a GPS fix is available; validity fields indicate
-which values are current:
+`raw/gps` is published once per second whenever MQTT is connected. Fields that
+are not valid are omitted:
 
 ```json
 {
-  "location_valid": true,
-  "latitude": 51.123456,
-  "longitude": -0.123456,
-  "altitude_valid": true,
-  "altitude_m": 10.5,
-  "date_valid": true,
-  "date": "2026-01-02",
-  "time_valid": true,
-  "time": "12:34:56.78",
-  "satellites_valid": true,
-  "satellites": 8,
-  "hdop_valid": true,
-  "hdop": 1.2
+  "fix": true,
+  "lat": 51.123456,
+  "lon": -0.123456,
+  "sog_kn": 4.25,
+  "cog_deg": 123.5,
+  "sats": 8,
+  "hdop": 1.2,
+  "utc": "2026-01-02T12:34:56Z",
+  "uptime_ms": 123456
 }
 ```
 
-### Encoder
+### Vane
 
-`Encoder/01/data` publishes every 100 ms while MQTT is connected:
+`raw/vane` publishes every 100 ms while MQTT is connected:
 
 ```json
 {
-  "angle_deg": 12.34,
   "valid": true,
   "raw": 2048,
   "sensor_deg": 180.0,
-  "ms": 123456
+  "uptime_ms": 123456
 }
 ```
 
-`angle_deg` is relative to `bowOffsetDeg`. Set that constant in
-[`src/main.cpp`](src/main.cpp) to the sensor reading when the vane points at
-the bow.
+When the vane is invalid, only `valid:false` and `uptime_ms` are sent.
 
 ## Building and uploading
 
