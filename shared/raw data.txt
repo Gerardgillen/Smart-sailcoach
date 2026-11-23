@@ -1,0 +1,79 @@
+nicla/01/orientation : msg.payload : Object
+object
+heading: 357.05
+roll: 0.63
+pitch: 0.13
+qw: 0.99963
+qx: 0.00555
+qy: 0.00098
+qz: -0.02576
+gw: 0.99963
+gx: 0.00555
+gy: 0.00098
+gz: -0.0257
+acc: 3
+seq: 3140
+ms: 164910
+
+node: boom angle cal
+nicla/01/orientation : msg.payload : Object
+object
+heading: 93
+heel: 0.6
+pitch: -0.1
+boom: null
+boomLast: null
+boomTared: false
+boatOk: true
+boomOk: false
+link: object
+online: true
+wifi_rssi: -58
+NiclaMain: object
+connected: true
+hz: 19.5
+age_ms: 23
+rssi: -78
+bad: 0
+drops: 0
+last_reason: 0
+NiclaBoom: object
+connected: false
+hz: 0
+age_ms: 164405
+rssi: 0
+bad: 0
+drops: 0
+last_reason: 0
+
+
+node: encoder data
+Encoder/01/data : msg.payload : Object
+object
+angle_deg: 0
+valid: false
+raw: 0
+sensor_deg: 0
+ms: 164965
+
+GPS=
+{
+Gps data ={
+  "location_valid": false,
+  "latitude": 0.0,
+  "longitude": 0.0,
+  "altitude_valid": false,
+  "altitude_m": 0.0,
+  "date_valid": false,
+  "time_valid": false,
+  "satellites_valid": false,
+  "hdop_valid": false
+  text: `${prefix}${speed.toFixed(1)} kn | avg ${average_speed.toFixed(1)} kn`
+}
+}
+
+USer=
+{
+DevicesID: 1
+USer:Gerard
+}

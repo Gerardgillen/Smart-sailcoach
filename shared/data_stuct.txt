@@ -1,0 +1,63 @@
+Gps data ={
+  "location_valid": false,
+  "latitude": 0.0,
+  "longitude": 0.0,
+  "altitude_valid": false,
+  "altitude_m": 0.0,
+  "date_valid": false,
+  "time_valid": false,
+  "satellites_valid": false,
+  "hdop_valid": false
+  text: `${prefix}${speed.toFixed(1)} kn | avg ${average_speed.toFixed(1)} kn`
+}
+
+Nical main / nical boom data
+{
+const p = msg.payload;
+msg.payload = [{
+    heading: p.heading,
+    heel: p.heel,
+    pitch: p.pitch,
+    boom: p.boom,
+    boomLast: p.boomLast,
+    boomTared: p.boomTared,
+    boatOk: p.boatOk,
+    boomOk: p.boomOk,
+    link_online: p.link.online,
+    link_wifi_rssi: p.link.wifi_rssi,
+    main_connected: p.link.NiclaMain.connected,
+    main_hz: p.link.NiclaMain.hz,
+    main_age_ms: p.link.NiclaMain.age_ms,
+    main_rssi: p.link.NiclaMain.rssi,
+    main_bad: p.link.NiclaMain.bad,
+    main_drops: p.link.NiclaMain.drops,
+    boom_connected: p.link.NiclaBoom.connected,
+    boom_hz: p.link.NiclaBoom.hz,
+    boom_age_ms: p.link.NiclaBoom.age_ms,
+    boom_rssi: p.link.NiclaBoom.rssi,
+    boom_bad: p.link.NiclaBoom.bad,
+    boom_drops: p.link.NiclaBoom.drops
+}, {
+    boat: "dinghy1"   // tag, useful later if you have several boats
+}];
+const device = flow.get("deviceId");
+const user = flow.get("userName");
+
+if (device != null && device !== "") {
+    msg.payload[1].device = device;
+}
+
+if (user != null && user !== "") {
+    msg.payload[1].user = user;
+}
+return msg;
+}
+
+encoder  data
+{
+ "angle_deg": 0,
+  "valid": false,
+  "raw": 0,
+  "sensor_deg": 0,
+
+}
