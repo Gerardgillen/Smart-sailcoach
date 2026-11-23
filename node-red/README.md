@@ -86,16 +86,14 @@ Turn it off for good
 sed -i '/start-boat-display.sh/s/^/#/' ~/.config/labwc/autostart
 sudo reboot
 ```
-```bash
-sed -i '/start-boat-display.sh/s/^#//' ~/.config/labwc/autostart
-sudo reboot
-```
-For quck test lunach one time
-```bash
-~/boat-display/kiosk/start-boat-display.sh &
-```
 Turn it back on later
 ```bash
 sed -i '/start-boat-display.sh/s/^#//' ~/.config/labwc/autostart
 sudo reboot
 ````
+
+For quck test lunach one time
+```bash
+~/boat-display/kiosk/start-boat-display.sh &
+```
+
