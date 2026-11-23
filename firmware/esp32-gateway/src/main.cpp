@@ -77,7 +77,7 @@ const int GPS_Baud_Rate = 9600;
 HardwareSerial gpsSerialPort(2);
 
 // ── MQTT ─────────────────────────────────────────────────────────
-const char *MQTT_HOST = "r00270461pi.local";
+const char *MQTT_HOST = "172.31.26.40 ";  // Raspberry Pi
 const int   MQTT_PORT = 1883;
 const char *MQTT_USER = "";
 const char *MQTT_PASSWORD = "";
