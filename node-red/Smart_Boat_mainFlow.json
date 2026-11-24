@@ -389,7 +389,7 @@
         "topic": "sailcoach/race/cmd",
         "qos": "1",
         "datatype": "auto-detect",
-        "broker": "bd_broker",
+        "broker": "253c0c36317957cf",
         "nl": false,
         "rap": true,
         "rh": 0,
@@ -518,7 +518,7 @@
         "userProps": "",
         "correl": "",
         "expiry": "",
-        "broker": "bd_broker",
+        "broker": "253c0c36317957cf",
         "x": 990,
         "y": 680,
         "wires": []
@@ -837,23 +837,6 @@
         "type": "websocket-listener",
         "path": "/ws/boat",
         "wholemsg": "false"
-    },
-    {
-        "id": "bd_broker",
-        "type": "mqtt-broker",
-        "name": "Local Mosquitto",
-        "broker": "localhost",
-        "port": "1883",
-        "clientid": "",
-        "autoConnect": true,
-        "usetls": false,
-        "protocolVersion": "4",
-        "keepalive": "60",
-        "cleansession": true,
-        "autoUnsubscribe": true,
-        "birthTopic": "",
-        "closeTopic": "",
-        "willTopic": ""
     },
     {
         "id": "0380a0370a7c5b70",
