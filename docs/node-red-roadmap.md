@@ -14,7 +14,7 @@ Works well and stays as is:
   happy with it, so no changes planned.
 - **Boat widget** on the `/boat` page (compass, heel, pitch, boom).
 
-Problems found:
+Problems found (1 to 4 are fixed in the same PR as phase 1, see below):
 
 1. **The flow in the repo still listens to the old topics.** It subscribes to
    `nicla/01/orientation`, `nicla/01/boom`, `nicla/01/status`, `GPS/01/loc` and
@@ -52,8 +52,17 @@ Problems found:
   "No GPS fix" when the fix is lost. The trail comes back after a page reload.
 - The old `/Boat Dashboard` page is removed (it only held the map).
 
-Not in phase 1: rewiring hull / boom / vane to `raw/*` (see question 1), offline
-map tiles (question 2).
+Also in this PR (Gerard confirmed the repo flow is the newest):
+
+- Inputs moved to `raw/hull`, `raw/boom`, `gw/status`, `raw/gps`, `raw/vane`.
+- `True boom angle` pairs hull and boom on `uptime_ms` and passes `cal_acc`
+  to the widget.
+- `influx clean up` reads the new `gw/status` fields, no longer crashes before
+  the first status message, and leaves out empty fields.
+- `Speed over ground cal` uses the GPS `utc` time and `sog_kn`, and now returns
+  every fix (before, it only ever sent the first one, so the gauges froze).
+- `Map sensor data` takes wind from `raw/vane` `sensor_deg` when valid.
+- The broken `data clean up` stub is removed.
 
 ## Phase 2: InfluxDB + Grafana on the Pi
 

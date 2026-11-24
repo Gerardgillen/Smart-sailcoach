@@ -32,6 +32,22 @@ canonical flow currently references:
 Credentials are not included in this backup. Configure authentication in
 Node-RED rather than committing credentials or tokens to GitHub.
 
+## MQTT inputs
+
+The flow listens to the ESP32 gateway's topics on the Pi's Mosquitto:
+
+| Topic | Used by |
+| --- | --- |
+| `raw/hull` | `True boom angle` (hull quaternion, `cal_acc`, `uptime_ms`) |
+| `raw/boom` | `True boom angle` (boom quaternion) |
+| `gw/status` | `True boom angle` (link health, passed on to InfluxDB) |
+| `raw/gps` | `Speed over ground cal` and `GPS to map` |
+| `raw/vane` | `Map sensor data` (wind for the boat screen; set the bow offset in `WIND_OFFSET`) |
+| `GPSSimData` | `GPS to map` (simulator) |
+| `sailcoach/race/cmd` | `Race control` |
+
+`raw/accel` is not used yet.
+
 ## GPS map
 
 The map is on the **Boat attitude** page (`/dashboard/boat`), below the boat
