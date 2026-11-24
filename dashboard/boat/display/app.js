@@ -12,7 +12,7 @@
      "status":{ "gps": true, "headingAge": 0.4, "speedAge": 0.9, "windAge": 0.5 }
    }
    Message to Node-RED when a button is pressed:
-     { "cmd": "start" | "stop" | "reset", "source": "screen" }
+     { "cmd": "start" | "stop", "source": "screen" }  (START/STOP is both the race and the session)
    ===================================================================== */
 (function () {
   "use strict";
@@ -43,7 +43,7 @@
     pillLink: $("pillLink"), pillGps: $("pillGps"), pillWind: $("pillWind"),
     race: $("race"), raceState: $("raceState"), raceSource: $("raceSource"),
     raceTimer: $("raceTimer"), raceDist: $("raceDist"),
-    btnStart: $("btnStart"), btnStop: $("btnStop"), btnReset: $("btnReset"),
+    btnStart: $("btnStart"), btnStop: $("btnStop"),
     card: $("card"), windGroup: $("windGroup"), noGo: $("noGo"),
     headingVal: $("headingVal"), windDir: $("windDir"), windAngle: $("windAngle"),
     windTack: $("windTack"),
@@ -187,7 +187,6 @@
 
     el.btnStart.disabled = r.state === "racing" || r.state === "countdown";
     el.btnStop.disabled = !(r.state === "racing" || r.state === "countdown");
-    el.btnReset.disabled = r.state === "idle";
 
     // Status pills
     setPill(el.pillGps, st.gps && isNum(st.speedAge) && st.speedAge <= CFG.staleAfter);
@@ -281,7 +280,6 @@
     btn.addEventListener("contextmenu", function (e) { e.preventDefault(); });
   }
   holdButton(el.btnStop, "stop");
-  holdButton(el.btnReset, "reset");
 
   /* ---------------- Settings sheet ---------------- */
   function applyTheme() {

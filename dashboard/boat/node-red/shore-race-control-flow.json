@@ -4,7 +4,7 @@
     "type": "tab",
     "label": "Instructor Race Control",
     "disabled": false,
-    "info": "Press the inject buttons to start/stop races on every boat display.\nChange boat to e.g. \"boat1\" to control one boat."
+    "info": "Press the inject buttons to start/stop the session (race) on every boat.\nChange boat to a kit ID, e.g. \"unit01\", to control one boat."
   },
   {
     "id": "sc_broker",
@@ -37,7 +37,7 @@
     "id": "sc_inj0",
     "type": "inject",
     "z": "sc_tab_shore",
-    "name": "Start now (all boats)",
+    "name": "Start session (all boats)",
     "props": [
       {
         "p": "payload"
@@ -48,7 +48,7 @@
     "once": false,
     "onceDelay": 0.1,
     "topic": "",
-    "payload": "{\"cmd\":\"start\",\"boat\":\"all\",\"source\":\"shore\"}",
+    "payload": "{\"cmd\":\"session_start\",\"boat\":\"all\",\"source\":\"shore\"}",
     "payloadType": "json",
     "x": 170,
     "y": 90,
@@ -62,7 +62,7 @@
     "id": "sc_inj1",
     "type": "inject",
     "z": "sc_tab_shore",
-    "name": "5 min countdown (all)",
+    "name": "Stop session (all boats)",
     "props": [
       {
         "p": "payload"
@@ -73,110 +73,10 @@
     "once": false,
     "onceDelay": 0.1,
     "topic": "",
-    "payload": "{\"cmd\":\"countdown\",\"seconds\":300,\"boat\":\"all\",\"source\":\"shore\"}",
+    "payload": "{\"cmd\":\"session_stop\",\"boat\":\"all\",\"source\":\"shore\"}",
     "payloadType": "json",
     "x": 170,
     "y": 140,
-    "wires": [
-      [
-        "sc_mqtt_out"
-      ]
-    ]
-  },
-  {
-    "id": "sc_inj2",
-    "type": "inject",
-    "z": "sc_tab_shore",
-    "name": "3 min countdown (all)",
-    "props": [
-      {
-        "p": "payload"
-      }
-    ],
-    "repeat": "",
-    "crontab": "",
-    "once": false,
-    "onceDelay": 0.1,
-    "topic": "",
-    "payload": "{\"cmd\":\"countdown\",\"seconds\":180,\"boat\":\"all\",\"source\":\"shore\"}",
-    "payloadType": "json",
-    "x": 170,
-    "y": 190,
-    "wires": [
-      [
-        "sc_mqtt_out"
-      ]
-    ]
-  },
-  {
-    "id": "sc_inj3",
-    "type": "inject",
-    "z": "sc_tab_shore",
-    "name": "1 min countdown (all)",
-    "props": [
-      {
-        "p": "payload"
-      }
-    ],
-    "repeat": "",
-    "crontab": "",
-    "once": false,
-    "onceDelay": 0.1,
-    "topic": "",
-    "payload": "{\"cmd\":\"countdown\",\"seconds\":60,\"boat\":\"all\",\"source\":\"shore\"}",
-    "payloadType": "json",
-    "x": 170,
-    "y": 240,
-    "wires": [
-      [
-        "sc_mqtt_out"
-      ]
-    ]
-  },
-  {
-    "id": "sc_inj4",
-    "type": "inject",
-    "z": "sc_tab_shore",
-    "name": "Stop (all boats)",
-    "props": [
-      {
-        "p": "payload"
-      }
-    ],
-    "repeat": "",
-    "crontab": "",
-    "once": false,
-    "onceDelay": 0.1,
-    "topic": "",
-    "payload": "{\"cmd\":\"stop\",\"boat\":\"all\",\"source\":\"shore\"}",
-    "payloadType": "json",
-    "x": 170,
-    "y": 290,
-    "wires": [
-      [
-        "sc_mqtt_out"
-      ]
-    ]
-  },
-  {
-    "id": "sc_inj5",
-    "type": "inject",
-    "z": "sc_tab_shore",
-    "name": "Reset (all boats)",
-    "props": [
-      {
-        "p": "payload"
-      }
-    ],
-    "repeat": "",
-    "crontab": "",
-    "once": false,
-    "onceDelay": 0.1,
-    "topic": "",
-    "payload": "{\"cmd\":\"reset\",\"boat\":\"all\",\"source\":\"shore\"}",
-    "payloadType": "json",
-    "x": 170,
-    "y": 340,
     "wires": [
       [
         "sc_mqtt_out"

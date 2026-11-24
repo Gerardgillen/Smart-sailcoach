@@ -105,7 +105,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: non
 .race[data-state="countdown"] .race-timer { color: var(--warn); }
 .race[data-state="finished"] .race-state { background: var(--accent); color: var(--btn-text); }
 
-.race-buttons { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 0.5rem; margin-top: 0.35rem; }
+.race-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 0.35rem; }
 .btn {
   position: relative; overflow: hidden;
   height: 3.4rem; border-radius: 0.5rem;

@@ -71,30 +71,33 @@ viewing the dashboard needs internet access for the map to draw.
 
 ## Sessions
 
-Data is only logged to InfluxDB while a session is running. `Race control`
-owns the session and keeps it in global context (`global.get("session")`),
-so it survives a deploy, and a Node-RED restart too when `contextStorage` is
-set to `localfilesystem` in `settings.js`.
+A session and a race are the same thing. START begins the race timer and a
+new session with a new session ID, and STOP ends both. Data is only logged to
+InfluxDB while a session is running.
 
-- **Start:** `session_start`, or a race START or countdown when no session is running.
-- **Stop:** `session_stop`, or RESET. A race STOP does not end the session,
-  so one session can hold several races.
-- Commands come from the boat screen (`/ws/boat`) or from shore on
-  `sailcoach/race/cmd`, for example
-  `{"cmd":"session_start","boat":"all","coach_session":"training_20261124"}`.
-  `boat` can be `all`, the kit's `DEVICE_ID` or its `BOAT_ID`. `coach_session` is optional
-  and lets one coach session link several boats.
-- The session ID is made on the Pi: `<DEVICE_ID>_<YYYYMMDD>_<HHMM>` in UTC,
-  for example `unit01_20261124_1015`.
-- The state is published retained on `sailcoach/<DEVICE_ID>/session`:
-  `{state, session_id, device_id, boat_id, started_at, ended_at, by, races}`.
-- `Race control` output 3 sends one message per event (`session_start`,
-  `session_stop`, `race_start`, `race_stop`) for the InfluxDB Store node.
+- **Boat screen:** the START and HOLD STOP buttons (there is no reset button).
+- **Shore / coach:** publish to `sailcoach/race/cmd`
+  `{"cmd":"session_start","boat":"all"}` or `{"cmd":"session_stop","boat":"all"}`.
+  `boat` can be `all` or one kit's `DEVICE_ID`. An optional `coach_session`
+  (for example `"training_20261124"`) is stored with the session so one coach
+  session can link several boats. `start` / `stop` work too.
+- Pressing START while a session is running is ignored, so the screen and the
+  coach can't start two at once.
+- The session ID is made on the Pi: `<DEVICE_ID>_<YYYYMMDD>_<HHMMSS>` in UTC,
+  for example `unit01_20261124_201530`.
+- The state is published retained on `sailcoach/<DEVICE_ID>/session`
+  (`{state, session_id, device_id, boat_id, started_at, ended_at, by}`), and
+  the race state on `sailcoach/<DEVICE_ID>/race/state` now carries `session_id`.
+- `Race control` keeps the session in global context (`global.get("session")`)
+  so it survives a deploy, and a Node-RED restart when `contextStorage` is set
+  to `localfilesystem` in `settings.js`.
+- `Race control` output 3 sends a `session_start` / `session_stop` event for
+  the InfluxDB Store node.
 
 Set the kit ID once per Pi with the `DEVICE_ID` environment variable on the
 Node-RED container (for example `DEVICE_ID=unit01` in
-`~/IOTstack/docker-compose.override.yml`). `BOAT_ID` is optional and falls back to
-`DEVICE_ID`, so the race state topic becomes `sailcoach/unit01/race/state`.
+`~/IOTstack/docker-compose.override.yml`). `BOAT_ID` is optional and falls back
+to `DEVICE_ID`.
 
 ## Calibration
 

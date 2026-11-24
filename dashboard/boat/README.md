@@ -4,7 +4,7 @@ A live race screen for the dinghy. It shows the race timer, heading, wind direct
 
 ```
 ESP32 ──MQTT──► Node-RED ("Boat Display" tab) ──WebSocket /ws/boat──► Chromium kiosk ► 7" screen
-                   ▲   │                                    ◄── START / STOP / RESET buttons
+                   ▲   │                                    ◄── START / STOP buttons
 Instructor ──MQTT──┘   └──MQTT sailcoach/<boat>/race/state ──► shore + InfluxDB
 (sailcoach/race/cmd)
 ```
@@ -17,7 +17,7 @@ Instructor ──MQTT──┘   └──MQTT sailcoach/<boat>/race/state ─�
 | `display/config.js` | Settings: boat name, theme, demo mode, stale timeout, no-go angle |
 | `display/fonts/` | Barlow Semi Condensed, stored locally so it works with no internet |
 | `node-red/boat-display-flow.json` | Import on the boat Pi: maps sensors, handles race commands, sends screen frames |
-| `node-red/shore-race-control-flow.json` | Import on the instructor's Node-RED: Start / Countdown / Stop / Reset buttons |
+| `node-red/shore-race-control-flow.json` | Import on the instructor's Node-RED: Start session / Stop session buttons |
 | `kiosk/install.sh` | Copies files to `~/boat-display`, sets autostart, turns off screen blanking |
 | `kiosk/start-boat-display.sh` | Opens Chromium full-screen on the display page |
 | `tools/` | Used for testing only (flow generator, fake ESP32, test broker) |
@@ -81,20 +81,18 @@ The page finds the WebSocket address by itself when it's served this way.
 
 | From | How | Message |
 |---|---|---|
-| Touchscreen | Tap START. Hold STOP or RESET for 1 second (avoids accidental taps from spray) | `{"cmd":"start","source":"screen"}` over the WebSocket |
+| Touchscreen | Tap START. Hold STOP for 1 second (avoids accidental taps from spray) | `{"cmd":"start","source":"screen"}` over the WebSocket |
 | Instructor on shore | Import `shore-race-control-flow.json` and click the inject buttons | MQTT `sailcoach/race/cmd` |
 
 Shore command examples:
 
 ```json
-{"cmd":"start", "boat":"all"}
-{"cmd":"countdown", "seconds":300, "boat":"all"}
-{"cmd":"stop", "boat":"boat1"}
-{"cmd":"reset", "boat":"all"}
+{"cmd":"session_start", "boat":"all"}
+{"cmd":"session_stop", "boat":"unit01"}
 ```
 
 - Node-RED holds the race state, so the screen and the shore always agree. If both press START, the second one is ignored.
-- During a countdown, the timer shows `-04:59` in amber and switches to RACING at zero.
+- A race and a session are the same thing: START begins the timer and a new session ID, STOP ends both (see `node-red/README.md`, Sessions). There is no countdown or reset in the main Pi flow.
 - Every change is published retained on `sailcoach/<BOAT_ID>/race/state`, for example `{"event":"start","by":"shore","state":"racing","startAt":...}`, so the shore and InfluxDB can see it.
 - The shore commands reach the boat over whatever connects the two brokers. If the boat and shore each have their own Mosquitto, add a bridge for `sailcoach/race/cmd` (shore → boat) and `sailcoach/+/race/state` (boat → shore). On the LoRa link, the shore T3 board would forward the command into MQTT on the boat side.
 
