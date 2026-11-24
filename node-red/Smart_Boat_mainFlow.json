@@ -36,23 +36,66 @@
         "width": 0,
         "height": 0,
         "head": "",
-        "format": "<template>\n    <div>\n        <p v-if=\"error\" style=\"color: #c62828\">{{ error }}</p>\n        <div ref=\"boatMap\" class=\"sailcoach-leaflet-map\"></div>\n    </div>\n</template>\n\n<script>\n    export default {\n  data() {\n    return { error: \"\" };\n  },\n  async mounted() {\n    // Keep Leaflet instances outside Vue's reactive data.\n    this.mapState = { map: null, marker: null, trail: null,\n      points: [], observer: null, disposed: false };\n    try {\n      const L = await this.loadLeaflet();\n      const s = this.mapState;\n      if (s.disposed) return;\n      s.map = L.map(this.$refs.boatMap).setView([53.3045, -6.115], 14);\n      L.tileLayer(\"https://tile.openstreetmap.org/{z}/{x}/{y}.png\", {\n        maxZoom: 19,\n        attribution: '&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors'\n      }).addTo(s.map);\n      s.trail = L.polyline([], { color: \"#1976d2\", weight: 3 }).addTo(s.map);\n      s.observer = new ResizeObserver(() => {\n        if (!s.disposed) s.map.invalidateSize({ pan: false });\n      });\n      s.observer.observe(this.$refs.boatMap);\n      this.updatePosition(this.msg);\n    } catch (err) {\n      if (!this.mapState.disposed) this.error = err.message;\n    }\n  },\n  watch: {\n    msg(message) { this.updatePosition(message); }\n  },\n  unmounted() {\n    const s = this.mapState;\n    if (!s) return;\n    s.disposed = true;\n    s.observer?.disconnect();\n    s.map?.remove();\n  },\n  methods: {\n    loadLeaflet() {\n      if (typeof window.Leaflet?.map === \"function\") {\n        return Promise.resolve(window.Leaflet);\n      }\n      // Share one loading promise between copies of this widget.\n      if (!window.sailcoachLeafletPromise) {\n        const cssReady = new Promise((resolve, reject) => {\n          const css = document.createElement(\"link\");\n          css.rel = \"stylesheet\";\n          css.href = \"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\";\n          css.onload = resolve;\n          css.onerror = () => reject(new Error(\"Leaflet CSS failed to load. Check internet access.\"));\n          document.head.appendChild(css);\n        });\n        const jsReady = new Promise((resolve, reject) => {\n          const js = document.createElement(\"script\");\n          js.src = \"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\";\n          js.onload = () => {\n            // Restore any previous window.L and save our own Leaflet alias.\n            window.Leaflet = window.L.noConflict();\n            resolve(window.Leaflet);\n          };\n          js.onerror = () => reject(new Error(\"Leaflet JavaScript failed to load. Check internet access.\"));\n          document.head.appendChild(js);\n        });\n        window.sailcoachLeafletPromise = Promise.all([cssReady, jsReady])\n          .then((results) => results[1])\n          .catch((err) => { window.sailcoachLeafletPromise = null; throw err; });\n      }\n      return window.sailcoachLeafletPromise;\n    },\n    updatePosition(message) {\n      const s = this.mapState;\n      if (!s?.map || s.disposed) return;\n      const p = message?.payload;\n      if (!p || typeof p !== \"object\" || Array.isArray(p)) return;\n      if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon)) return;\n      if (p.lat < -90 || p.lat > 90 || p.lon < -180 || p.lon > 180) return;\n      const L = window.Leaflet;\n      const position = [p.lat, p.lon];\n      if (!s.marker) {\n        s.marker = L.circleMarker(position, {\n          radius: 8, color: \"#0d47a1\", fillColor: \"#2196f3\", fillOpacity: 1\n        }).addTo(s.map);\n        s.map.setView(position, 15);\n      } else {\n        s.marker.setLatLng(position);\n      }\n      const label = document.createElement(\"span\");\n      const boat = p.boat || message.topic?.split(\"/\")[2] || \"Boat 1\";\n      label.textContent = Number.isFinite(p.sog)\n        ? `${boat}: ${p.sog.toFixed(1)} kn (SOG)` : String(boat);\n      if (s.marker.getTooltip()) s.marker.setTooltipContent(label);\n      else s.marker.bindTooltip(label);\n      const last = s.points[s.points.length - 1];\n      if (!last || last[0] !== p.lat || last[1] !== p.lon) {\n        s.points.push(position);\n        if (s.points.length > 300) s.points.shift();\n        s.trail.setLatLngs(s.points);\n      }\n    }\n  }\n};\n</script>\n\n<style>\n    .sailcoach-leaflet-map {\n        height: 450px;\n        width: 100%;\n        border-radius: 8px;\n        isolation: isolate;\n    }\n</style>",
+        "format": "<template>\n    <div class=\"sc-map-wrap\">\n        <div ref=\"boatMap\" class=\"sc-map\"></div>\n\n        <div class=\"sc-map-buttons\">\n            <button type=\"button\" :class=\"{ on: follow }\" @click=\"toggleFollow\"\n                    title=\"Keep the boat in the middle of the map\">Follow</button>\n            <button type=\"button\" @click=\"centre\" :disabled=\"!last\"\n                    title=\"Jump to the boat\">Centre</button>\n            <button type=\"button\" @click=\"clearTrail\"\n                    title=\"Clear the track behind the boat\">Clear trail</button>\n        </div>\n\n        <div class=\"sc-map-info\">\n            <span v-if=\"error\" class=\"err\">{{ error }}</span>\n            <template v-else>\n                <span :class=\"['dot', state]\"></span>\n                <span v-if=\"state === 'wait'\">Waiting for GPS…</span>\n                <span v-else-if=\"state === 'nofix'\">No GPS fix<span v-if=\"last\"> · last fix {{ ageText }} ago</span><span v-if=\"sats !== null\"> · {{ sats }} sats</span></span>\n                <span v-else-if=\"state === 'stale'\">GPS lost · last fix {{ ageText }} ago</span>\n                <template v-else>\n                    <span class=\"num\">{{ fmt(last.sog_kn, 1) }}</span> kn\n                    <span class=\"sep\">·</span> COG <span class=\"num\">{{ fmt(last.cog_deg, 0) }}</span>°\n                    <span v-if=\"last.sats !== null\"><span class=\"sep\">·</span> {{ last.sats }} sats</span>\n                    <span v-if=\"last.hdop !== null\"><span class=\"sep\">·</span> HDOP {{ fmt(last.hdop, 1) }}</span>\n                    <span class=\"sep\">·</span> {{ ageText }} ago\n                </template>\n                <span v-if=\"last && last.sim\" class=\"badge\">SIM</span>\n            </template>\n        </div>\n    </div>\n</template>\n\n<script>\nexport default {\n    data() {\n        return {\n            error: \"\",\n            last: null,        // last good fix {lat, lon, sog_kn, cog_deg, sats, hdop, sim, ts}\n            heading: null,     // hull compass heading, if fresh\n            noFix: false,\n            sats: null,\n            follow: true,\n            nowMs: Date.now()\n        };\n    },\n    computed: {\n        ageS() {\n            return this.last ? Math.max(0, Math.round((this.nowMs - this.last.ts) / 1000)) : null;\n        },\n        ageText() {\n            const s = this.ageS;\n            if (s === null) return \"\";\n            return s < 90 ? s + \" s\" : Math.round(s / 60) + \" min\";\n        },\n        state() {\n            if (this.noFix) return \"nofix\";\n            if (!this.last) return \"wait\";\n            return this.ageS > 5 ? \"stale\" : \"ok\";\n        }\n    },\n    watch: {\n        msg(message) { this.handle(message); },\n        state() { this.drawBoat(); }\n    },\n    async mounted() {\n        // Keep Leaflet objects out of Vue's reactive data.\n        this.m = { map: null, boat: null, trail: null, points: [], observer: null, centred: false, disposed: false };\n        this.timer = setInterval(() => { this.nowMs = Date.now(); }, 1000);\n        try {\n            const L = await this.loadLeaflet();\n            const m = this.m;\n            if (m.disposed) return;\n            m.map = L.map(this.$refs.boatMap, { zoomControl: true }).setView([53.2950, -6.1300], 14);\n            L.tileLayer(\"https://tile.openstreetmap.org/{z}/{x}/{y}.png\", {\n                maxZoom: 19,\n                attribution: '&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors'\n            }).addTo(m.map);\n            m.trail = L.polyline([], { color: \"#1f6feb\", weight: 3, opacity: 0.85 }).addTo(m.map);\n            // Dragging the map by hand turns Follow off, so you can look around.\n            m.map.on(\"dragstart\", () => { this.follow = false; });\n            m.observer = new ResizeObserver(() => { if (!m.disposed) m.map.invalidateSize({ pan: false }); });\n            m.observer.observe(this.$refs.boatMap);\n            if (this.msg) this.handle(this.msg);\n            // Ask Node-RED for the whole trail (it is lost on a page reload).\n            this.send({ topic: \"map/sync\" });\n        } catch (err) {\n            if (!this.m.disposed) this.error = err.message;\n        }\n    },\n    unmounted() {\n        clearInterval(this.timer);\n        const m = this.m;\n        if (!m) return;\n        m.disposed = true;\n        if (m.observer) m.observer.disconnect();\n        if (m.map) m.map.remove();\n    },\n    methods: {\n        fmt(v, d) { return typeof v === \"number\" ? v.toFixed(d) : \"–\"; },\n        loadLeaflet() {\n            if (window.Leaflet && typeof window.Leaflet.map === \"function\") {\n                return Promise.resolve(window.Leaflet);\n            }\n            // One shared loading promise for every copy of this widget.\n            if (!window.sailcoachLeafletPromise) {\n                const cssReady = new Promise((resolve, reject) => {\n                    const css = document.createElement(\"link\");\n                    css.rel = \"stylesheet\";\n                    css.href = \"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\";\n                    css.onload = resolve;\n                    css.onerror = () => reject(new Error(\"Map library failed to load (no internet?)\"));\n                    document.head.appendChild(css);\n                });\n                const jsReady = new Promise((resolve, reject) => {\n                    const js = document.createElement(\"script\");\n                    js.src = \"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\";\n                    js.onload = () => {\n                        // Keep any other window.L and save ours as window.Leaflet.\n                        window.Leaflet = window.L.noConflict();\n                        resolve(window.Leaflet);\n                    };\n                    js.onerror = () => reject(new Error(\"Map library failed to load (no internet?)\"));\n                    document.head.appendChild(js);\n                });\n                window.sailcoachLeafletPromise = Promise.all([cssReady, jsReady])\n                    .then(r => r[1])\n                    .catch(err => { window.sailcoachLeafletPromise = null; throw err; });\n            }\n            return window.sailcoachLeafletPromise;\n        },\n        handle(message) {\n            const p = message && message.payload;\n            if (!p || typeof p !== \"object\") return;\n            const m = this.m;\n            if (p.type === \"nofix\") {\n                this.noFix = true;\n                this.sats = p.sats;\n                return;\n            }\n            if (p.type === \"trail\") {\n                if (m && m.trail) {\n                    m.points = Array.isArray(p.trail) ? p.trail.slice() : [];\n                    m.trail.setLatLngs(m.points);\n                }\n                if (p.last) this.setFix(p.last, false);\n                return;\n            }\n            if (p.type === \"fix\") this.setFix(p, p.added);\n        },\n        setFix(p, addPoint) {\n            if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon)) return;\n            this.last = p;\n            this.heading = Number.isFinite(p.heading_deg) ? p.heading_deg : null;\n            this.noFix = false;\n            const m = this.m;\n            if (!m || !m.map) return;\n            const pos = [p.lat, p.lon];\n            if (addPoint) {\n                const prev = m.points[m.points.length - 1];\n                if (!prev || prev[0] !== p.lat || prev[1] !== p.lon) {\n                    m.points.push(pos);\n                    if (m.points.length > 1500) m.points.shift();\n                    m.trail.setLatLngs(m.points);\n                }\n            }\n            this.drawBoat();\n            if (!m.centred) { m.map.setView(pos, 16); m.centred = true; }\n            else if (this.follow) m.map.panTo(pos, { animate: true, duration: 0.5 });\n        },\n        drawBoat() {\n            const m = this.m;\n            const L = window.Leaflet;\n            if (!m || !m.map || !L || !this.last) return;\n            // Point the boat where the bow points (compass); fall back to GPS course.\n            const rot = this.heading !== null ? this.heading\n                : (Number.isFinite(this.last.cog_deg) ? this.last.cog_deg : 0);\n            const grey = this.state !== \"ok\";\n            const fill = grey ? \"#9aa5b1\" : (this.last.sim ? \"#f5a623\" : \"#1f6feb\");\n            const html = '<svg viewBox=\"-12 -16 24 32\" width=\"24\" height=\"32\" style=\"transform: rotate(' + rot + 'deg)\">'\n                + '<path d=\"M0,-15 C8,-6 8,8 6,14 L-6,14 C-8,8 -8,-6 0,-15 Z\" fill=\"' + fill + '\" stroke=\"#102a43\" stroke-width=\"1.5\"/>'\n                + '<line x1=\"0\" y1=\"-12\" x2=\"0\" y2=\"10\" stroke=\"#fff\" stroke-width=\"1.2\"/></svg>';\n            const icon = L.divIcon({ html, className: \"sc-boat-icon\", iconSize: [24, 32], iconAnchor: [12, 16] });\n            const pos = [this.last.lat, this.last.lon];\n            if (!m.boat) {\n                m.boat = L.marker(pos, { icon, keyboard: false }).addTo(m.map);\n            } else {\n                m.boat.setLatLng(pos);\n                m.boat.setIcon(icon);\n            }\n        },\n        toggleFollow() {\n            this.follow = !this.follow;\n            if (this.follow) this.centre();\n        },\n        centre() {\n            if (this.m && this.m.map && this.last) this.m.map.panTo([this.last.lat, this.last.lon]);\n        },\n        clearTrail() {\n            this.send({ topic: \"map/clear\" });\n        }\n    }\n};\n</script>\n\n<style>\n.sc-map-wrap { position: relative; width: 100%; }\n.sc-map {\n    height: 450px;\n    width: 100%;\n    border-radius: 8px;\n    isolation: isolate;\n}\n.sc-map-buttons {\n    position: absolute;\n    top: 10px;\n    right: 10px;\n    z-index: 1000;\n    display: flex;\n    gap: 6px;\n}\n.sc-map-buttons button {\n    font: 600 13px/1 system-ui, sans-serif;\n    padding: 8px 10px;\n    border-radius: 6px;\n    border: 1px solid #9aa5b1;\n    background: #fff;\n    color: #102a43;\n    cursor: pointer;\n}\n.sc-map-buttons button.on { background: #1f6feb; border-color: #1f6feb; color: #fff; }\n.sc-map-buttons button:disabled { opacity: 0.5; cursor: default; }\n.sc-map-info {\n    display: flex;\n    flex-wrap: wrap;\n    align-items: center;\n    gap: 4px;\n    padding: 8px 2px 0;\n    font: 14px/1.3 system-ui, sans-serif;\n    color: #334e68;\n}\n.sc-map-info .num { font-weight: 700; color: #102a43; }\n.sc-map-info .sep { color: #9aa5b1; margin: 0 2px; }\n.sc-map-info .err { color: #c62828; }\n.sc-map-info .badge {\n    margin-left: 6px;\n    padding: 1px 6px;\n    border-radius: 4px;\n    background: #f5a623;\n    color: #fff;\n    font-weight: 700;\n    font-size: 12px;\n}\n.sc-map-info .dot { width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; background: #9aa5b1; }\n.sc-map-info .dot.ok { background: #2e9e44; }\n.sc-map-info .dot.stale, .sc-map-info .dot.nofix { background: #d64545; }\n.sc-boat-icon { background: none; border: none; }\n.sc-boat-icon svg { display: block; transform-origin: 50% 50%; }\n</style>\n",
         "storeOutMessages": true,
-        "passthru": true,
+        "passthru": false,
         "resendOnRefresh": true,
         "templateScope": "local",
         "className": "",
-        "x": 1820,
+        "x": 1840,
         "y": 180,
         "wires": [
-            []
+            [
+                "a3c1e7d2b9f04e61"
+            ]
+        ]
+    },
+    {
+        "id": "a3c1e7d2b9f04e61",
+        "type": "function",
+        "z": "4808780c7bdb5d4f",
+        "name": "GPS to map",
+        "func": "// ================================================================\n// GPS TO MAP - feeds the Leaflet map widget on the /boat page\n// ================================================================\n// Inputs (all wired into this node):\n//   raw/gps     {fix, lat, lon, sog_kn, cog_deg, sats, hdop, utc, uptime_ms}  <- ESP32 gateway\n//   GPSSimData  {lat, lon, sog_knots, cog_deg, fix, simulated, timestamp}      <- tools/gps-sim\n//   output of \"True boom angle\"  {heading, ...}   <- hull compass, turns the boat icon\n//   topic \"map/sync\"   <- the map widget asks for the whole trail (page load)\n//   topic \"map/clear\"  <- the map widget's \"Clear trail\" button\n//\n// Output: msg.payload = { type: \"fix\" | \"nofix\" | \"trail\", ... } to the map widget.\n// The real GPS always wins: simulator data is ignored while the real GPS\n// has had a fix in the last REAL_GPS_WINS_MS.\n\nconst TRAIL_MS = 10 * 60 * 1000;   // how much track to keep and draw\nconst MAX_POINTS = 1500;           // hard cap on the trail length\nconst MIN_MOVE_M = 1.0;            // ignore jitter smaller than this when adding trail points\nconst HEADING_STALE_MS = 3000;     // compass heading older than this is not used\nconst REAL_GPS_WINS_MS = 10000;\n\nconst now = Date.now();\nconst st = context.get(\"st\") || { trail: [], last: null, realFixTs: 0, simFixTs: 0, heading: null, headingTs: 0 };\n\nconst round = (v, d) => Number.isFinite(v) ? Math.round(v * 10 ** d) / 10 ** d : null;\nconst num = v => (typeof v === \"number\" && Number.isFinite(v)) ? v : null;\n\nfunction distanceM(a, b) {\n    const rad = Math.PI / 180;\n    const dLat = (b[0] - a[0]) * rad;\n    const dLon = (b[1] - a[1]) * rad;\n    const h = Math.sin(dLat / 2) ** 2\n        + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLon / 2) ** 2;\n    return 2 * 6371000 * Math.asin(Math.sqrt(Math.min(1, h)));\n}\n\nfunction pruneTrail() {\n    const cutoff = now - TRAIL_MS;\n    st.trail = st.trail.filter(p => p[2] >= cutoff).slice(-MAX_POINTS);\n}\n\nfunction headingNow() {\n    return (st.heading !== null && now - st.headingTs <= HEADING_STALE_MS) ? st.heading : null;\n}\n\nfunction trailMsg() {\n    pruneTrail();\n    return {\n        topic: \"map/trail\",\n        payload: {\n            type: \"trail\",\n            trail: st.trail.map(p => [p[0], p[1]]),\n            last: st.last ? { ...st.last, heading_deg: headingNow() } : null,\n            trail_min: TRAIL_MS / 60000\n        }\n    };\n}\n\nconst topic = String(msg.topic || \"\");\n\n// ── Requests from the map widget ────────────────────────────────\nif (topic === \"map/sync\") {\n    return trailMsg();\n}\nif (topic === \"map/clear\") {\n    st.trail = st.last ? [[st.last.lat, st.last.lon, now]] : [];\n    context.set(\"st\", st);\n    return trailMsg();\n}\n\nlet p = msg.payload;\nif (typeof p === \"string\") {\n    try { p = JSON.parse(p); } catch (e) { return null; }\n}\nif (!p || typeof p !== \"object\" || Array.isArray(p)) return null;\n\n// ── Hull heading from \"True boom angle\" (no lat/lon in it) ──────\nif (p.lat === undefined && p.latitude === undefined && num(p.heading) !== null) {\n    st.heading = ((p.heading % 360) + 360) % 360;\n    st.headingTs = now;\n    context.set(\"st\", st);\n    return null;\n}\n\n// ── GPS: real or simulated ──────────────────────────────────────\nconst sim = topic === \"GPSSimData\" || p.simulated === true;\nif (sim && now - st.realFixTs < REAL_GPS_WINS_MS) return null;\n\nconst lat = num(p.lat ?? p.latitude);\nconst lon = num(p.lon ?? p.longitude);\nconst hasFix = p.fix !== false && p.location_valid !== false\n    && lat !== null && lon !== null\n    && Math.abs(lat) <= 90 && Math.abs(lon) <= 180\n    && !(lat === 0 && lon === 0);   // 0,0 is never a real fix for a dinghy\n\nif (!hasFix) {\n    // Only report \"no fix\" from the real GPS, and not while the simulator\n    // is running (bench test indoors: real GPS has no fix, sim does).\n    if (sim || now - (st.simFixTs || 0) < REAL_GPS_WINS_MS) return null;\n    context.set(\"st\", st);\n    node.status({ fill: \"red\", shape: \"ring\", text: \"no fix\" + (num(p.sats) !== null ? ` (${p.sats} sats)` : \"\") });\n    return {\n        topic: \"map/nofix\",\n        payload: { type: \"nofix\", sats: num(p.sats), hdop: num(p.hdop), ts: now, sim: false }\n    };\n}\n\nif (sim) st.simFixTs = now; else st.realFixTs = now;\n\nlet sog = num(p.sog_kn ?? p.sog_knots);\nif (sog === null && num(p.sog_kmh) !== null) sog = p.sog_kmh / 1.852;\n\nconst fix = {\n    lat: round(lat, 7),\n    lon: round(lon, 7),\n    sog_kn: round(sog, 2),\n    cog_deg: round(num(p.cog_deg), 1),\n    sats: num(p.sats),\n    hdop: round(num(p.hdop), 2),\n    utc: typeof p.utc === \"string\" ? p.utc : null,\n    sim,\n    ts: now\n};\n\n// Add to the trail only when the boat has actually moved, so GPS\n// jitter at the dock doesn't draw a scribble.\nconst lastPt = st.trail[st.trail.length - 1];\nconst point = [fix.lat, fix.lon, now];\nconst added = !lastPt || distanceM(lastPt, point) >= MIN_MOVE_M;\nif (added) st.trail.push(point);\npruneTrail();\nst.last = fix;\ncontext.set(\"st\", st);\n\nnode.status({\n    fill: sim ? \"yellow\" : \"green\", shape: \"dot\",\n    text: `${sim ? \"SIM \" : \"\"}${fix.lat.toFixed(5)}, ${fix.lon.toFixed(5)}`\n        + (fix.sog_kn !== null ? ` ${fix.sog_kn.toFixed(1)} kn` : \"\")\n        + ` | trail ${st.trail.length}`\n});\n\nreturn {\n    topic: \"map/fix\",\n    payload: { type: \"fix\", ...fix, heading_deg: headingNow(), added }\n};\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1660,
+        "y": 180,
+        "wires": [
+            [
+                "6a6e75050acfdabb"
+            ]
+        ]
+    },
+    {
+        "id": "b7d24f9e3c1a5d08",
+        "type": "mqtt in",
+        "z": "4808780c7bdb5d4f",
+        "name": "raw/gps",
+        "topic": "raw/gps",
+        "qos": "0",
+        "datatype": "json",
+        "broker": "253c0c36317957cf",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 1470,
+        "y": 220,
+        "wires": [
+            [
+                "a3c1e7d2b9f04e61"
+            ]
         ]
     },
     {
         "id": "8d63902e4085a1cc",
         "type": "mqtt in",
         "z": "4808780c7bdb5d4f",
-        "name": "",
+        "name": "GPSSimData (simulator)",
         "topic": "GPSSimData",
         "qos": "2",
         "datatype": "auto-detect",
@@ -65,7 +108,7 @@
         "y": 160,
         "wires": [
             [
-                "6a6e75050acfdabb"
+                "a3c1e7d2b9f04e61"
             ]
         ]
     },
@@ -150,7 +193,8 @@
             [
                 "d24edd04a033a73d",
                 "4e388d2ab0e5668a",
-                "1ae39a943566811f"
+                "1ae39a943566811f",
+                "a3c1e7d2b9f04e61"
             ]
         ]
     },
@@ -719,11 +763,11 @@
     {
         "id": "f24daedb4c1228ca",
         "type": "ui-group",
-        "name": "boat measurments",
-        "page": "77b466020356ff96",
-        "width": 6,
+        "name": "Map",
+        "page": "bw_page",
+        "width": "12",
         "height": 1,
-        "order": 1,
+        "order": 3,
         "showTitle": true,
         "className": "",
         "visible": "true",
@@ -844,43 +888,6 @@
         "disabled": "false",
         "groupType": "default",
         "tab": ""
-    },
-    {
-        "id": "77b466020356ff96",
-        "type": "ui-page",
-        "name": "BoatDashboardV1",
-        "ui": "2dfb7e38b7a771f3",
-        "path": "/Boat Dashboard",
-        "icon": "boat",
-        "layout": "grid",
-        "theme": "10b8dcdcfba95fcd",
-        "breakpoints": [
-            {
-                "name": "Default",
-                "px": "0",
-                "cols": "3"
-            },
-            {
-                "name": "Tablet",
-                "px": "576",
-                "cols": "6"
-            },
-            {
-                "name": "Small Desktop",
-                "px": "768",
-                "cols": "9"
-            },
-            {
-                "name": "Desktop",
-                "px": "1024",
-                "cols": "12"
-            }
-        ],
-        "tabs": [],
-        "order": 1,
-        "className": "",
-        "visible": "true",
-        "disabled": "false"
     },
     {
         "id": "bw_page",
