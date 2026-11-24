@@ -34,7 +34,7 @@ AS5600 wind vane (I2C, GPIO21/22) ────┘
 
 ## Boat display (`dashboard/boat/`)
 
-A 480×800 portrait kiosk page (plain HTML/CSS/JS, no build step, offline fonts) for the Pi Touch Display. It receives `{"type":"frame",...}` messages from Node-RED twice a second over `/ws/boat` and sends START/STOP/RESET back. Race commands also arrive from shore on MQTT `sailcoach/race/cmd`, and state is published retained on `sailcoach/<BOAT_ID>/race/state`. Node-RED owns the race state, and the screen only displays it.
+A 480×800 portrait kiosk page (plain HTML/CSS/JS, no build step, offline fonts) for the Pi Touch Display. It receives `{"type":"frame",...}` messages from Node-RED twice a second over `/ws/boat` and sends START/STOP back (a race and a session are one: START opens a new session, STOP ends it). Race commands also arrive from shore on MQTT `sailcoach/race/cmd`, and state is published retained on `sailcoach/<BOAT_ID>/race/state`. Node-RED owns the race state, and the screen only displays it.
 
 - **The `node-red/*.json` flows are generated.** Edit the function source in `tools/build-flows.js`, then regenerate:
   ```bash

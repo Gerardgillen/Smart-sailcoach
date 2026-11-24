@@ -269,16 +269,13 @@ const boatFlow = [
 const stab = "sc_tab_shore";
 const sbroker = "sc_broker";
 const cmds = [
-  ["Start now (all boats)", { cmd: "start", boat: "all", source: "shore" }],
-  ["5 min countdown (all)", { cmd: "countdown", seconds: 300, boat: "all", source: "shore" }],
-  ["3 min countdown (all)", { cmd: "countdown", seconds: 180, boat: "all", source: "shore" }],
-  ["1 min countdown (all)", { cmd: "countdown", seconds: 60, boat: "all", source: "shore" }],
-  ["Stop (all boats)", { cmd: "stop", boat: "all", source: "shore" }],
-  ["Reset (all boats)", { cmd: "reset", boat: "all", source: "shore" }]
+  // START and STOP are both the race and the session on every boat
+  ["Start session (all boats)", { cmd: "session_start", boat: "all", source: "shore" }],
+  ["Stop session (all boats)", { cmd: "session_stop", boat: "all", source: "shore" }]
 ];
 const shoreFlow = [
   { id: stab, type: "tab", label: "Instructor Race Control", disabled: false,
-    info: "Press the inject buttons to start/stop races on every boat display.\nChange boat to e.g. \"boat1\" to control one boat." },
+    info: "Press the inject buttons to start/stop the session (race) on every boat.\nChange boat to a kit ID, e.g. \"unit01\", to control one boat." },
   { id: sbroker, type: "mqtt-broker", name: "Mosquitto", broker: "localhost", port: "1883",
     clientid: "", autoConnect: true, usetls: false, protocolVersion: "4", keepalive: "60",
     cleansession: true, autoUnsubscribe: true, birthTopic: "", closeTopic: "", willTopic: "" },

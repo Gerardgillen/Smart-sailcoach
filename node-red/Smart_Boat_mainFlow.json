@@ -389,7 +389,7 @@
         "topic": "sailcoach/race/cmd",
         "qos": "1",
         "datatype": "auto-detect",
-        "broker": "bd_broker",
+        "broker": "253c0c36317957cf",
         "nl": false,
         "rap": true,
         "rh": 0,
@@ -407,8 +407,8 @@
         "type": "function",
         "z": "4808780c7bdb5d4f",
         "name": "Race control",
-        "func": "// ================================================================\n// RACE CONTROL - commands from the touchscreen AND the instructor\n// ================================================================\n// Screen sends (WebSocket):    {\"cmd\":\"start\",\"source\":\"screen\"}\n// Shore sends (MQTT):          {\"cmd\":\"start\",\"boat\":\"all\"}\n//                              {\"cmd\":\"countdown\",\"seconds\":300,\"boat\":\"boat1\"}\n// Commands: start, countdown, stop, reset, hello (screen just connected)\n// The race state lives here in Node-RED, so the screen and the shore\n// always agree. Pressing START twice (screen + shore) is ignored.\n\nconst BOAT_ID = env.get(\"BOAT_ID\") || \"boat1\";\n\nlet c = msg.payload;\nif (typeof c === \"string\") {\n    try { c = JSON.parse(c); } catch (e) { c = { cmd: c }; }\n}\nif (!c || !c.cmd) return null;\n\nconst cmd = String(c.cmd).toLowerCase();\nconst source = c.source || (msg.topic && msg.topic.indexOf(\"race/cmd\") >= 0 ? \"shore\" : \"screen\");\n\n// Shore commands can be for one boat or every boat\nif (c.boat && c.boat !== \"all\" && c.boat !== BOAT_ID) return null;\n\nconst now = Date.now();\nconst blank = () => ({ state: \"idle\", startAt: null, endAt: null, source: null,\n                       dist: 0, timeS: 0, max: 0, lastTick: null });\nlet race = flow.get(\"race\") || blank();\nlet changed = false;\n\nif (cmd === \"start\" && race.state !== \"racing\") {\n    race = blank();\n    Object.assign(race, { state: \"racing\", startAt: now, source: source, lastTick: now });\n    changed = true;\n} else if (cmd === \"countdown\" && race.state !== \"racing\") {\n    const secs = Math.max(1, Number(c.seconds) || 300);\n    race = blank();\n    Object.assign(race, { state: \"countdown\", startAt: now + secs * 1000, source: source });\n    changed = true;\n} else if (cmd === \"stop\" && (race.state === \"racing\" || race.state === \"countdown\")) {\n    if (race.state === \"countdown\") race = blank();\n    else { race.state = \"finished\"; race.endAt = now; }\n    changed = true;\n} else if (cmd === \"reset\" && race.state !== \"idle\") {\n    race = blank();\n    changed = true;\n}\n\nflow.set(\"race\", race);\n\n// Output 1: refresh the screen now.  Output 2: race event (MQTT / InfluxDB)\nconst event = changed ? {\n    topic: \"sailcoach/\" + BOAT_ID + \"/race/state\",\n    retain: true,\n    payload: { boat: BOAT_ID, event: cmd, by: source, state: race.state,\n               startAt: race.startAt, endAt: race.endAt, t: now }\n} : null;\nif (changed) node.status({ fill: \"green\", shape: \"dot\", text: race.state + \" (\" + source + \")\" });\nreturn [{ payload: \"refresh\" }, event];\n",
-        "outputs": 2,
+        "func": "// ================================================================\n// RACE CONTROL - one START/STOP that is both the race and the session\n// ================================================================\n// Screen sends (WebSocket):  {\"cmd\":\"start\",\"source\":\"screen\"}   {\"cmd\":\"stop\",\"source\":\"screen\"}\n// Shore sends (MQTT):        {\"cmd\":\"session_start\",\"boat\":\"all\"} {\"cmd\":\"session_stop\",\"boat\":\"all\"}\n//                            (\"start\"/\"stop\" work too; \"boat\" can be \"all\" or this kit's DEVICE_ID)\n// START begins the race timer AND a new session with a new session_id.\n// STOP ends both. A race is a session: there is no separate reset.\n// The state lives here in Node-RED, so the screen and the shore always\n// agree. Pressing START twice (screen + shore) is ignored.\n//\n// Outputs: 1 = refresh the screen, 2 = MQTT out (race state + session state,\n// both retained), 3 = event points for the Store node (InfluxDB).\n\nconst DEVICE_ID = env.get(\"DEVICE_ID\") || env.get(\"BOAT_ID\") || \"unit01\";\nconst BOAT_ID = env.get(\"BOAT_ID\") || DEVICE_ID;\n\nlet c = msg.payload;\nif (typeof c === \"string\") {\n    try { c = JSON.parse(c); } catch (e) { c = { cmd: c }; }\n}\nif (!c || !c.cmd) return null;\n\nlet cmd = String(c.cmd).toLowerCase();\nif (cmd === \"session_start\") cmd = \"start\";\nif (cmd === \"session_stop\" || cmd === \"reset\") cmd = \"stop\";   // reset kept only for old shore buttons\nconst source = c.source || (msg.topic && msg.topic.indexOf(\"race/cmd\") >= 0 ? \"shore\" : \"screen\");\n\n// Shore commands can be for one boat (by kit ID or boat ID) or every boat\nif (c.boat && c.boat !== \"all\" && c.boat !== DEVICE_ID && c.boat !== BOAT_ID) return null;\n\nconst now = Date.now();\nlet race = flow.get(\"race\") || { state: \"idle\", startAt: null, endAt: null, source: null,\n                                  dist: 0, timeS: 0, max: 0, lastTick: null };\n// Kept in global context so the Store node can read it\nlet session = global.get(\"session\") || { state: \"stopped\" };\nlet changed = false;\nlet ev = null;\n\nfunction pad(n) { return String(n).padStart(2, \"0\"); }\nfunction makeSessionId(t) {\n    const d = new Date(t);\n    return DEVICE_ID + \"_\" + d.getUTCFullYear() + pad(d.getUTCMonth() + 1) + pad(d.getUTCDate()) +\n           \"_\" + pad(d.getUTCHours()) + pad(d.getUTCMinutes()) + pad(d.getUTCSeconds());\n}\n\nif (cmd === \"start\" && race.state !== \"racing\") {\n    race = { state: \"racing\", startAt: now, endAt: null, source: source,\n             dist: 0, timeS: 0, max: 0, lastTick: now };\n    session = { state: \"running\", session_id: makeSessionId(now), device_id: DEVICE_ID,\n                boat_id: BOAT_ID, started_at: now, ended_at: null, by: source };\n    if (c.coach_session) session.coach_session = String(c.coach_session);\n    changed = true;\n    ev = { type: \"session_start\", by: source, t: now };\n} else if (cmd === \"stop\" && (race.state === \"racing\" || race.state === \"countdown\")) {\n    race.state = \"finished\";\n    race.endAt = now;\n    session.state = \"stopped\";\n    session.ended_at = now;\n    session.stopped_by = source;\n    changed = true;\n    ev = { type: \"session_stop\", by: source, t: now,\n           duration_s: Math.round((now - session.started_at) / 1000) };\n}\n\nflow.set(\"race\", race);\nglobal.set(\"session\", session);\n\n// Output 2: retained race state and session state for shore (MQTT).\n// \"hello\" (screen just connected) republishes both without changing anything.\nlet mqttOut = null;\nif (changed || cmd === \"hello\") {\n    mqttOut = [\n        { topic: \"sailcoach/\" + BOAT_ID + \"/race/state\", retain: true,\n          payload: { boat: BOAT_ID, event: cmd, by: source, state: race.state,\n                     startAt: race.startAt, endAt: race.endAt,\n                     session_id: session.session_id || null, t: now } },\n        { topic: \"sailcoach/\" + DEVICE_ID + \"/session\", retain: true, payload: session }\n    ];\n}\n\n// Output 3: the event for the Store node to write to InfluxDB\nconst eventOut = ev ? { topic: \"event\", payload: ev, session: session } : null;\n\nif (changed) node.status({ fill: session.state === \"running\" ? \"green\" : \"grey\", shape: \"dot\",\n                           text: (session.session_id || \"\") + \" \" + session.state + \" (\" + source + \")\" });\nreturn [{ payload: \"refresh\" }, mqttOut, eventOut];\n",
+        "outputs": 3,
         "timeout": 0,
         "noerr": 0,
         "initialize": "",
@@ -423,8 +423,28 @@
             ],
             [
                 "fb18e7b7b58f5767"
+            ],
+            [
+                "a7e3c1d95b2f4e60"
             ]
         ]
+    },
+    {
+        "id": "a7e3c1d95b2f4e60",
+        "type": "debug",
+        "z": "4808780c7bdb5d4f",
+        "name": "session events (to Store in step 3)",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1030,
+        "y": 740,
+        "wires": []
     },
     {
         "id": "641814a9fa61c279",
@@ -498,7 +518,7 @@
         "userProps": "",
         "correl": "",
         "expiry": "",
-        "broker": "bd_broker",
+        "broker": "253c0c36317957cf",
         "x": 990,
         "y": 680,
         "wires": []
@@ -817,23 +837,6 @@
         "type": "websocket-listener",
         "path": "/ws/boat",
         "wholemsg": "false"
-    },
-    {
-        "id": "bd_broker",
-        "type": "mqtt-broker",
-        "name": "Local Mosquitto",
-        "broker": "localhost",
-        "port": "1883",
-        "clientid": "",
-        "autoConnect": true,
-        "usetls": false,
-        "protocolVersion": "4",
-        "keepalive": "60",
-        "cleansession": true,
-        "autoUnsubscribe": true,
-        "birthTopic": "",
-        "closeTopic": "",
-        "willTopic": ""
     },
     {
         "id": "0380a0370a7c5b70",

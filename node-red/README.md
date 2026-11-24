@@ -44,7 +44,7 @@ The flow listens to the ESP32 gateway's topics on the Pi's Mosquitto:
 | `raw/gps` | `Speed over ground cal` and `GPS to map` |
 | `raw/vane` | `Map sensor data` (wind for the boat screen; set the bow offset in `WIND_OFFSET`) |
 | `GPSSimData` | `GPS to map` (simulator) |
-| `sailcoach/race/cmd` | `Race control` |
+| `sailcoach/race/cmd` | `Race control` (race and session commands) |
 
 `raw/accel` is not used yet.
 
@@ -68,6 +68,36 @@ last fix was.
 
 Leaflet and the OpenStreetMap tiles load from the internet, so the device
 viewing the dashboard needs internet access for the map to draw.
+
+## Sessions
+
+A session and a race are the same thing. START begins the race timer and a
+new session with a new session ID, and STOP ends both. Data is only logged to
+InfluxDB while a session is running.
+
+- **Boat screen:** the START and HOLD STOP buttons (there is no reset button).
+- **Shore / coach:** publish to `sailcoach/race/cmd`
+  `{"cmd":"session_start","boat":"all"}` or `{"cmd":"session_stop","boat":"all"}`.
+  `boat` can be `all` or one kit's `DEVICE_ID`. An optional `coach_session`
+  (for example `"training_20261124"`) is stored with the session so one coach
+  session can link several boats. `start` / `stop` work too.
+- Pressing START while a session is running is ignored, so the screen and the
+  coach can't start two at once.
+- The session ID is made on the Pi: `<DEVICE_ID>_<YYYYMMDD>_<HHMMSS>` in UTC,
+  for example `unit01_20261124_201530`.
+- The state is published retained on `sailcoach/<DEVICE_ID>/session`
+  (`{state, session_id, device_id, boat_id, started_at, ended_at, by}`), and
+  the race state on `sailcoach/<DEVICE_ID>/race/state` now carries `session_id`.
+- `Race control` keeps the session in global context (`global.get("session")`)
+  so it survives a deploy, and a Node-RED restart when `contextStorage` is set
+  to `localfilesystem` in `settings.js`.
+- `Race control` output 3 sends a `session_start` / `session_stop` event for
+  the InfluxDB Store node.
+
+Set the kit ID once per Pi with the `DEVICE_ID` environment variable on the
+Node-RED container (for example `DEVICE_ID=unit01` in
+`~/IOTstack/docker-compose.override.yml`). `BOAT_ID` is optional and falls back
+to `DEVICE_ID`.
 
 ## Calibration
 
