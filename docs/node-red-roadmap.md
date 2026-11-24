@@ -111,17 +111,18 @@ Proposed contract (to confirm with the teammate):
   `fleet/<device_id>/#`.
 - The coach map reuses the phase 1 widget, one marker per `device_id`.
 
-## Open questions
+## Decisions (Gerard, 24 Nov 2026)
 
-1. Is the flow running on the Pi newer than `node-red/Smart_Boat_mainFlow.json`
-   (already listening to `raw/*`)? If so, please export it so we work from it.
-2. Will the Pi (or the phone/tablet viewing the dashboard) have internet on the
-   water? Without it the map tiles and Leaflet CDN won't load, and we'd cache
-   tiles for your sailing area on the Pi.
-3. How does each Pi reach Azure: 4G dongle, club Wi-Fi, or phone hotspot?
-4. Device ID scheme: one fixed `device_id` per Pi kit (e.g. `unit01`) set as an
-   environment variable on the Pi, and `boat_id` chosen on the screen?
-5. Postgres: does the teammate have a schema yet (tables, column names)? Is it
-   one Postgres per Pi, or one in Azure synced down?
-6. Fields to log: is section 5 of the PDF the list you want, at 2–5 Hz?
-7. Grafana: on each Pi only, or also in Azure for comparing boats?
+1. The repo flow is the newest Pi flow; its topics are now moved to `raw/*`.
+2. The Pi (and anything viewing its dashboard) has Wi-Fi with internet at all
+   times, so Leaflet and OpenStreetMap tiles load online; no offline tiles.
+3. Each Pi reaches Azure over that Wi-Fi and is assumed always connected.
+4. `device_id` is fixed per kit and set on the Pi, not on the boat screen.
+5. The teammate's Postgres is a rough prototype with basic tables (users,
+   device id, boat, session id). There is one Postgres on each Pi.
+
+## Still open
+
+- Exact Postgres table and column names (needed for phase 3).
+- Fields to log: is section 5 of the PDF the list, at 2–5 Hz? (phase 2)
+- Grafana: on each Pi only, or also in Azure for comparing boats? (phase 2)
