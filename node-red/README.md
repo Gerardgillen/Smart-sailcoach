@@ -32,6 +32,43 @@ canonical flow currently references:
 Credentials are not included in this backup. Configure authentication in
 Node-RED rather than committing credentials or tokens to GitHub.
 
+## MQTT inputs
+
+The flow listens to the ESP32 gateway's topics on the Pi's Mosquitto:
+
+| Topic | Used by |
+| --- | --- |
+| `raw/hull` | `True boom angle` (hull quaternion, `cal_acc`, `uptime_ms`) |
+| `raw/boom` | `True boom angle` (boom quaternion) |
+| `gw/status` | `True boom angle` (link health, passed on to InfluxDB) |
+| `raw/gps` | `Speed over ground cal` and `GPS to map` |
+| `raw/vane` | `Map sensor data` (wind for the boat screen; set the bow offset in `WIND_OFFSET`) |
+| `GPSSimData` | `GPS to map` (simulator) |
+| `sailcoach/race/cmd` | `Race control` |
+
+`raw/accel` is not used yet.
+
+## GPS map
+
+The map is on the **Boat attitude** page (`/dashboard/boat`), below the boat
+widget. The `GPS to map` function feeds it from:
+
+- `raw/gps` (the ESP32 gateway), and
+- `GPSSimData` (the simulator in `tools/gps-sim`). Simulator data is ignored
+  while the real GPS has had a fix in the last 10 s, and the marker is orange
+  with a **SIM** badge when it is simulated.
+
+The boat icon points along the hull compass heading from `True boom angle`,
+or along the GPS course if there is no compass data. Node-RED keeps the last
+10 minutes of track, so the trail comes back after a page reload. **Follow**
+keeps the boat centred (dragging the map turns it off), **Centre** jumps to the
+boat once, and **Clear trail** clears the track for every viewer. When the fix
+is lost the marker turns grey and the line under the map says how long ago the
+last fix was.
+
+Leaflet and the OpenStreetMap tiles load from the internet, so the device
+viewing the dashboard needs internet access for the map to draw.
+
 ## Calibration
 
 1. Start both Nicla sensors and confirm they are online.
