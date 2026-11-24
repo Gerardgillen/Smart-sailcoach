@@ -44,7 +44,7 @@ The flow listens to the ESP32 gateway's topics on the Pi's Mosquitto:
 | `raw/gps` | `Speed over ground cal` and `GPS to map` |
 | `raw/vane` | `Map sensor data` (wind for the boat screen; set the bow offset in `WIND_OFFSET`) |
 | `GPSSimData` | `GPS to map` (simulator) |
-| `sailcoach/race/cmd` | `Race control` |
+| `sailcoach/race/cmd` | `Race control` (race and session commands) |
 
 `raw/accel` is not used yet.
 
@@ -68,6 +68,33 @@ last fix was.
 
 Leaflet and the OpenStreetMap tiles load from the internet, so the device
 viewing the dashboard needs internet access for the map to draw.
+
+## Sessions
+
+Data is only logged to InfluxDB while a session is running. `Race control`
+owns the session and keeps it in global context (`global.get("session")`),
+so it survives a deploy, and a Node-RED restart too when `contextStorage` is
+set to `localfilesystem` in `settings.js`.
+
+- **Start:** `session_start`, or a race START or countdown when no session is running.
+- **Stop:** `session_stop`, or RESET. A race STOP does not end the session,
+  so one session can hold several races.
+- Commands come from the boat screen (`/ws/boat`) or from shore on
+  `sailcoach/race/cmd`, for example
+  `{"cmd":"session_start","boat":"all","coach_session":"training_20261124"}`.
+  `boat` can be `all`, the kit's `DEVICE_ID` or its `BOAT_ID`. `coach_session` is optional
+  and lets one coach session link several boats.
+- The session ID is made on the Pi: `<DEVICE_ID>_<YYYYMMDD>_<HHMM>` in UTC,
+  for example `unit01_20261124_1015`.
+- The state is published retained on `sailcoach/<DEVICE_ID>/session`:
+  `{state, session_id, device_id, boat_id, started_at, ended_at, by, races}`.
+- `Race control` output 3 sends one message per event (`session_start`,
+  `session_stop`, `race_start`, `race_stop`) for the InfluxDB Store node.
+
+Set the kit ID once per Pi with the `DEVICE_ID` environment variable on the
+Node-RED container (for example `DEVICE_ID=unit01` in
+`~/IOTstack/docker-compose.override.yml`). `BOAT_ID` is optional and falls back to
+`DEVICE_ID`, so the race state topic becomes `sailcoach/unit01/race/state`.
 
 ## Calibration
 
