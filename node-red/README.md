@@ -40,10 +40,10 @@ The flow listens to the ESP32 gateway's topics on the Pi's Mosquitto:
 | --- | --- |
 | `raw/hull` | `True boom angle` (hull quaternion, `cal_acc`, `uptime_ms`) |
 | `raw/boom` | `True boom angle` (boom quaternion) |
-| `gw/status` | `True boom angle` (link health, passed on to InfluxDB) |
-| `raw/gps` | `Speed over ground cal` and `GPS to map` |
-| `raw/vane` | `Map sensor data` (wind for the boat screen; set the bow offset in `WIND_OFFSET`) |
-| `GPSSimData` | `GPS to map` (simulator) |
+| `gw/status` | `True boom angle` and `Store (InfluxDB)` (link health) |
+| `raw/gps` | `Speed over ground cal`, `GPS to map` and `Store (InfluxDB)` |
+| `raw/vane` | `Store (InfluxDB)` and `Map sensor data` (wind for the boat screen; set the bow offset in `WIND_OFFSET`) |
+| `GPSSimData` | `GPS to map` and `Store (InfluxDB)` (simulator) |
 | `sailcoach/race/cmd` | `Race control` (race and session commands) |
 
 `raw/accel` is not used yet.
@@ -98,6 +98,46 @@ Set the kit ID once per Pi with the `DEVICE_ID` environment variable on the
 Node-RED container (for example `DEVICE_ID=unit01` in
 `~/IOTstack/docker-compose.override.yml`). `BOAT_ID` is optional and falls back
 to `DEVICE_ID`.
+
+## InfluxDB logging
+
+`Store (InfluxDB)` writes to two buckets, and **only while a session is
+running** (see Sessions). A `store tick 0.2 s` inject flushes the averages.
+
+| Bucket | Retention | Written by |
+| --- | --- | --- |
+| `dinghy_raw` | 14 days | `Store (InfluxDB)` output 1, via the `dinghy_raw` batch node |
+| `dinghy_summary` | forever | `Store (InfluxDB)` output 2 (`session_summary`) and the InfluxDB task in `influx/summary_10s.flux` (`summary_10s`) |
+
+Every point is tagged `device_id`, `session_id`, `boat_id` and `sailor`
+(`unknown` until phase 3), plus `coach_session` when the coach sent one.
+
+| Measurement | Fields | Rate | Written when |
+| --- | --- | --- | --- |
+| `attitude` | `heading_deg`, `heel_deg`, `pitch_deg`, `cal_acc` (int) | 5 Hz (mean of each 0.2 s; heading as a circular mean) | hull data is live |
+| `boom` | `boom_deg`, `tared` (bool) | 5 Hz | `boomOk` |
+| `wind` | `vane_deg` (-180..180, raw vane angle, circular mean) | 5 Hz | vane `valid` |
+| `gps` | `lat`, `lon`, `sog_kn`, `cog_deg`, `sats` (int), `hdop`; tag `source` = `gps` or `sim` | 1 Hz | fix is valid (the simulator only while the real GPS has had no fix for 10 s) |
+| `performance` | `speed_kn`, `avg_speed_kn`, `max_speed_kn`, `distance_nm`; tag `source` | 1 Hz | with each `gps` point that has a speed |
+| `health` | `wifi_rssi_dbm`, `hull_rssi_dbm`, `boom_rssi_dbm`, `hull_bad`, `boom_bad`, `hull_drops`, `boom_drops` (int), `hull_hz`, `boom_hz` | every 10 s | `gw/status` seen in the last 30 s |
+| `event` | `n` (int), `duration_s` (int, on stop); tags `type` = `session_start` / `session_stop`, `by` | when it happens | |
+| `session_summary` (summary bucket) | `duration_s`, `distance_nm`, `avg_speed_kn`, `max_speed_kn`, `avg_heel_deg`, `max_heel_deg` | once, at session stop | |
+| `summary_10s` (summary bucket) | `speed_kn`, `max_speed_kn`, `heel_deg`, `pitch_deg`, `boom_deg`, `heading_deg` | every 10 s of data | InfluxDB task |
+
+A missing or invalid sensor means no point, never a 0. Integers are sent as
+`"12i"` strings so InfluxDB keeps them as integers.
+
+Setup on each Pi (once):
+
+1. In the `Smart_Boat_Influx` config node, set the token to the
+   `nodered-dinghy` API token (write on both buckets). Tokens are never
+   committed.
+2. Add the task: InfluxDB page > Tasks > Create Task > New Task, paste
+   `influx/summary_10s.flux`, save.
+
+The old `Nical_01` measurement in `Smart_Boat_Bucket` is no longer written.
+`azure clean up` (was `influx clean up`) only feeds the Azure `Smart_Boat/Data`
+output now; that changes in phase 4.
 
 ## Calibration
 

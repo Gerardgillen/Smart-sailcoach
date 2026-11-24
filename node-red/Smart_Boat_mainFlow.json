@@ -7,24 +7,6 @@
         "info": "True boom angle from NiclaMain + NiclaBoom quaternions"
     },
     {
-        "id": "495ae0b2d6e8bc7d",
-        "type": "influxdb out",
-        "z": "4808780c7bdb5d4f",
-        "influxdb": "7f16a18f9ad2a5a4",
-        "name": "data in",
-        "measurement": "Nical_01",
-        "precision": "",
-        "retentionPolicy": "",
-        "database": "database",
-        "precisionV18FluxV20": "ms",
-        "retentionPolicyV18Flux": "",
-        "org": "sailcoach",
-        "bucket": "Smart_Boat_Bucket",
-        "x": 1170,
-        "y": 200,
-        "wires": []
-    },
-    {
         "id": "6a6e75050acfdabb",
         "type": "ui-template",
         "z": "4808780c7bdb5d4f",
@@ -87,7 +69,8 @@
         "y": 160,
         "wires": [
             [
-                "a3c1e7d2b9f04e61"
+                "a3c1e7d2b9f04e61",
+                "5d1e0c7a3b9f4a21"
             ]
         ]
     },
@@ -150,7 +133,8 @@
         "y": 180,
         "wires": [
             [
-                "c659a37b9ec17aef"
+                "c659a37b9ec17aef",
+                "5d1e0c7a3b9f4a21"
             ]
         ]
     },
@@ -173,7 +157,8 @@
                 "d24edd04a033a73d",
                 "4e388d2ab0e5668a",
                 "1ae39a943566811f",
-                "a3c1e7d2b9f04e61"
+                "a3c1e7d2b9f04e61",
+                "5d1e0c7a3b9f4a21"
             ]
         ]
     },
@@ -207,8 +192,8 @@
         "id": "4e388d2ab0e5668a",
         "type": "function",
         "z": "4808780c7bdb5d4f",
-        "name": "influx clean up",
-        "func": "// Flattens the \"True boom angle\" output for InfluxDB and Azure.\n// Link health comes from the gateway's gw/status message (may not have\n// arrived yet, so every field is optional). Phase 2 replaces this node.\nconst p = msg.payload || {};\nconst link = p.link || {};\nconst hull = link.hull || {};\nconst boom = link.boom || {};\n\nconst fields = {\n    heading: p.heading,\n    heel: p.heel,\n    pitch: p.pitch,\n    boom: p.boom,\n    boomLast: p.boomLast,\n    boomTared: p.boomTared,\n    boatOk: p.boatOk,\n    boomOk: p.boomOk,\n    link_online: link.online,\n    wifi_rssi_dbm: link.wifi_rssi_dbm,\n    hull_connected: hull.connected,\n    hull_hz: hull.rate_hz,\n    hull_age_ms: hull.age_ms,\n    hull_rssi_dbm: hull.rssi_dbm,\n    hull_bad: hull.bad,\n    hull_drops: hull.drops,\n    boom_connected: boom.connected,\n    boom_hz: boom.rate_hz,\n    boom_age_ms: boom.age_ms,\n    boom_rssi_dbm: boom.rssi_dbm,\n    boom_bad: boom.bad,\n    boom_drops: boom.drops\n};\n// InfluxDB rejects null/undefined fields: leave them out instead.\nfor (const k of Object.keys(fields)) {\n    if (fields[k] === null || fields[k] === undefined) delete fields[k];\n}\n\nconst tags = { boat: \"dinghy1\" };   // tag, useful later if you have several boats\nconst device = flow.get(\"deviceId\");\nconst user = flow.get(\"userName\");\nif (device != null && device !== \"\") tags.device = device;\nif (user != null && user !== \"\") tags.user = user;\n\nmsg.payload = [fields, tags];\nreturn msg;\n",
+        "name": "azure clean up",
+        "func": "// Flattens the \"True boom angle\" output for the Azure feed (Smart_Boat/Data).\n// InfluxDB is written by \"Store (InfluxDB)\" since phase 2; Azure changes in phase 4.\n// Link health comes from the gateway's gw/status message (may not have\n// arrived yet, so every field is optional). Phase 2 replaces this node.\nconst p = msg.payload || {};\nconst link = p.link || {};\nconst hull = link.hull || {};\nconst boom = link.boom || {};\n\nconst fields = {\n    heading: p.heading,\n    heel: p.heel,\n    pitch: p.pitch,\n    boom: p.boom,\n    boomLast: p.boomLast,\n    boomTared: p.boomTared,\n    boatOk: p.boatOk,\n    boomOk: p.boomOk,\n    link_online: link.online,\n    wifi_rssi_dbm: link.wifi_rssi_dbm,\n    hull_connected: hull.connected,\n    hull_hz: hull.rate_hz,\n    hull_age_ms: hull.age_ms,\n    hull_rssi_dbm: hull.rssi_dbm,\n    hull_bad: hull.bad,\n    hull_drops: hull.drops,\n    boom_connected: boom.connected,\n    boom_hz: boom.rate_hz,\n    boom_age_ms: boom.age_ms,\n    boom_rssi_dbm: boom.rssi_dbm,\n    boom_bad: boom.bad,\n    boom_drops: boom.drops\n};\n// InfluxDB rejects null/undefined fields: leave them out instead.\nfor (const k of Object.keys(fields)) {\n    if (fields[k] === null || fields[k] === undefined) delete fields[k];\n}\n\nconst tags = { boat: \"dinghy1\" };   // tag, useful later if you have several boats\nconst device = flow.get(\"deviceId\");\nconst user = flow.get(\"userName\");\nif (device != null && device !== \"\") tags.device = device;\nif (user != null && user !== \"\") tags.user = user;\n\nmsg.payload = [fields, tags];\nreturn msg;\n",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -219,7 +204,6 @@
         "y": 200,
         "wires": [
             [
-                "495ae0b2d6e8bc7d",
                 "e0f4b4ca2672a3dc"
             ]
         ]
@@ -285,7 +269,8 @@
         "wires": [
             [
                 "f2e8e8db011e5e1a",
-                "a3c1e7d2b9f04e61"
+                "a3c1e7d2b9f04e61",
+                "5d1e0c7a3b9f4a21"
             ]
         ]
     },
@@ -306,7 +291,8 @@
         "y": 340,
         "wires": [
             [
-                "1ae39a943566811f"
+                "1ae39a943566811f",
+                "5d1e0c7a3b9f4a21"
             ]
         ]
     },
@@ -425,7 +411,8 @@
                 "fb18e7b7b58f5767"
             ],
             [
-                "a7e3c1d95b2f4e60"
+                "a7e3c1d95b2f4e60",
+                "5d1e0c7a3b9f4a21"
             ]
         ]
     },
@@ -433,8 +420,8 @@
         "id": "a7e3c1d95b2f4e60",
         "type": "debug",
         "z": "4808780c7bdb5d4f",
-        "name": "session events (to Store in step 3)",
-        "active": true,
+        "name": "session events",
+        "active": false,
         "tosidebar": true,
         "console": false,
         "tostatus": false,
@@ -955,5 +942,100 @@
             "node-red-contrib-influxdb": "0.7.0",
             "@flowfuse/node-red-dashboard": "1.33.0"
         }
+    },
+    {
+        "id": "f0a2c4e6b8d13579",
+        "type": "comment",
+        "z": "4808780c7bdb5d4f",
+        "name": "Store: writes dinghy_raw / dinghy_summary only while a session is running (phase 2)",
+        "info": "",
+        "x": 1170,
+        "y": 530,
+        "wires": []
+    },
+    {
+        "id": "5d1e0c7a3b9f4a21",
+        "type": "function",
+        "z": "4808780c7bdb5d4f",
+        "name": "Store (InfluxDB)",
+        "func": "// ================================================================\n// STORE - writes boat data to InfluxDB, only while a session runs\n// ================================================================\n// Inputs (all wired into this node):\n//   output of \"True boom angle\"  {heading, heel, pitch, boom, boomTared, boatOk, boomOk, diag}\n//   raw/gps      {fix, lat, lon, sog_kn, cog_deg, sats, hdop, utc}   <- ESP32 gateway\n//   GPSSimData   {lat, lon, sog_knots, cog_deg}                      <- tools/gps-sim\n//   raw/vane     {valid, sensor_deg}                                 <- wind vane\n//   gw/status    {wifi_rssi_dbm, hull:{...}, boom:{...}}             <- gateway health\n//   topic \"event\" from \"Race control\" output 3 (session_start / session_stop)\n//   topic \"store/tick\" from the 0.2 s inject (flushes the 5 Hz averages)\n//\n// Output 1: array of points for the \"dinghy_raw\" influx batch node\n// Output 2: array of points for the \"dinghy_summary\" influx batch node\n//\n// Rules (see docs/Dinghy Telemetry Data Organisation Plan.pdf, section 5):\n//   - nothing is written unless global \"session\" is running\n//   - a point is skipped when its source is not valid (never write 0 for \"no data\")\n//   - integers are sent as \"12i\" strings so InfluxDB stores them as integers\n\nconst RATE_MS = 200;          // attitude / boom / wind: one averaged point per 0.2 s (5 Hz)\nconst GPS_MS = 900;           // gps + performance: at most once a second\nconst HEALTH_MS = 10000;      // health: every 10 s\nconst STATUS_STALE_MS = 30000;\nconst REAL_GPS_WINS_MS = 10000;  // simulator is ignored while the real GPS has a fix\n\nconst now = Date.now();\nconst session = global.get(\"session\") || { state: \"stopped\" };\nconst running = session.state === \"running\" && !!session.session_id;\nconst st = context.get(\"st\") || {};\nconst topic = String(msg.topic || \"\");\n\nconst num = v => (typeof v === \"number\" && Number.isFinite(v)) ? v : null;\nconst int = v => num(v) === null ? undefined : Math.round(v) + \"i\";\nconst r = (v, d) => num(v) === null ? undefined : Math.round(v * 10 ** d) / 10 ** d;\nconst RAD = Math.PI / 180;\nconst circMean = (s, c) => Math.atan2(s, c) / RAD;     // -180..180\nconst wrap360 = a => ((a % 360) + 360) % 360;\n\nfunction tags(s, extra) {\n    const t = {\n        device_id: s.device_id || env.get(\"DEVICE_ID\") || \"unknown\",\n        session_id: s.session_id,\n        boat_id: s.boat_id || \"unknown\",\n        sailor: s.sailor || \"unknown\"\n    };\n    if (s.coach_session) t.coach_session = s.coach_session;\n    return Object.assign(t, extra || {});\n}\nfunction point(measurement, fields, t, ts, s) {\n    for (const k of Object.keys(fields)) if (fields[k] === undefined || fields[k] === null) delete fields[k];\n    if (!Object.keys(fields).length) return null;\n    return { measurement, fields, tags: tags(s || session, t), timestamp: ts || now };\n}\nfunction newStats() {\n    return { dist: 0, speedT: 0, max: null, lastGpsTs: null, heelSum: 0, heelN: 0, heelMax: null };\n}\nfunction emptyBuf() {\n    return { hs: 0, hc: 0, heel: 0, pitch: 0, n: 0, acc: null,\n             boom: 0, bn: 0, tared: false, vs: 0, vc: 0, vn: 0 };\n}\nst.buf = st.buf || emptyBuf();\nst.stats = st.stats || newStats();\nif (st.statsFor !== session.session_id) { st.stats = newStats(); st.statsFor = session.session_id; }\n\nconst raw = [];\nconst summary = [];\nlet p = msg.payload;\nif (typeof p === \"string\") { try { p = JSON.parse(p); } catch (e) { p = null; } }\n\n// ── Session events from Race control ────────────────────────────\nif (topic === \"event\" && p && p.type) {\n    const s = msg.session || session;\n    if (s.session_id) {\n        raw.push(point(\"event\", { n: \"1i\", duration_s: int(p.duration_s) }, { type: p.type, by: p.by || \"unknown\" }, p.t, s));\n        if (p.type === \"session_start\") { st.stats = newStats(); st.statsFor = s.session_id; st.buf = emptyBuf(); }\n        if (p.type === \"session_stop\" && st.statsFor === s.session_id) {\n            const k = st.stats;\n            const dur = num(p.duration_s) ?? Math.round((now - s.started_at) / 1000);\n            summary.push(point(\"session_summary\", {\n                duration_s: int(dur),\n                distance_nm: r(k.dist, 3),\n                avg_speed_kn: k.speedT > 0 ? r(k.dist / (k.speedT / 3600), 2) : undefined,\n                max_speed_kn: r(k.max, 2),\n                avg_heel_deg: k.heelN > 0 ? r(k.heelSum / k.heelN, 1) : undefined,\n                max_heel_deg: r(k.heelMax, 1)\n            }, {}, s.started_at, s));\n        }\n    }\n}\n\n// ── Hull + boom (output of \"True boom angle\"), averaged ─────────\nelse if (p && typeof p.heading === \"number\" && \"boatOk\" in p) {\n    if (running && p.boatOk) {\n        const b = st.buf;\n        b.hs += Math.sin(p.heading * RAD); b.hc += Math.cos(p.heading * RAD);\n        if (num(p.heel) !== null) b.heel += p.heel;\n        if (num(p.pitch) !== null) b.pitch += p.pitch;\n        b.n++;\n        if (p.diag && num(p.diag.accBoat) !== null) b.acc = p.diag.accBoat;\n        if (p.boomOk && num(p.boom) !== null) { b.boom += p.boom; b.bn++; b.tared = !!p.boomTared; }\n    }\n}\n\n// ── Wind vane: -180..+180, averaged as an angle ─────────────────\nelse if (topic === \"raw/vane\") {\n    if (running && p && p.valid !== false && num(Number(p.sensor_deg)) !== null) {\n        const a = Number(p.sensor_deg) * RAD;\n        st.buf.vs += Math.sin(a); st.buf.vc += Math.cos(a); st.buf.vn++;\n    }\n}\n\n// ── Gateway health, written every 10 s from the tick ────────────\nelse if (topic === \"gw/status\") {\n    if (p && typeof p === \"object\") { st.status = p; st.statusTs = now; }\n}\n\n// ── GPS: real, or the simulator when the real GPS has no fix ────\nelse if (topic === \"raw/gps\" || topic === \"GPSSimData\") {\n    const sim = topic === \"GPSSimData\" || (p && p.simulated === true);\n    const lat = p ? num(p.lat ?? p.latitude) : null;\n    const lon = p ? num(p.lon ?? p.longitude) : null;\n    const fix = p && p.fix !== false && lat !== null && lon !== null\n        && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat === 0 && lon === 0);\n    if (fix && !sim) st.realFixTs = now;\n    const useIt = fix && (!sim || now - (st.realFixTs || 0) > REAL_GPS_WINS_MS);\n    if (running && useIt && now - (st.lastGpsWrite || 0) >= GPS_MS) {\n        st.lastGpsWrite = now;\n        let sog = num(p.sog_kn ?? p.sog_knots);\n        if (sog === null && num(p.sog_kmh) !== null) sog = p.sog_kmh / 1.852;\n        const src = { source: sim ? \"sim\" : \"gps\" };\n        raw.push(point(\"gps\", {\n            lat: r(lat, 7), lon: r(lon, 7), sog_kn: r(sog, 2), cog_deg: r(num(p.cog_deg), 1),\n            sats: int(p.sats), hdop: r(num(p.hdop), 2)\n        }, src));\n        if (sog !== null) {\n            const k = st.stats;\n            const dt = k.lastGpsTs ? Math.min(5, (now - k.lastGpsTs) / 1000) : 0;\n            k.dist += sog * dt / 3600; k.speedT += dt; k.lastGpsTs = now;\n            k.max = Math.max(k.max ?? 0, sog);\n            raw.push(point(\"performance\", {\n                speed_kn: r(sog, 2),\n                avg_speed_kn: k.speedT > 0 ? r(k.dist / (k.speedT / 3600), 2) : undefined,\n                max_speed_kn: r(k.max, 2),\n                distance_nm: r(k.dist, 3)\n            }, src));\n        }\n    }\n}\n\n// ── Tick: flush the 5 Hz averages, and health every 10 s ────────\nelse if (topic === \"store/tick\") {\n    const b = st.buf;\n    if (running) {\n        if (b.n > 0) {\n            const heel = b.heel / b.n;\n            raw.push(point(\"attitude\", {\n                heading_deg: r(wrap360(circMean(b.hs, b.hc)), 1) % 360,\n                heel_deg: r(heel, 1), pitch_deg: r(b.pitch / b.n, 1), cal_acc: int(b.acc)\n            }));\n            const k = st.stats;\n            k.heelSum += heel; k.heelN++;\n            k.heelMax = Math.max(k.heelMax ?? 0, Math.abs(heel));\n        }\n        if (b.bn > 0) raw.push(point(\"boom\", { boom_deg: r(b.boom / b.bn, 1), tared: b.tared }));\n        if (b.vn > 0) raw.push(point(\"wind\", { vane_deg: r(circMean(b.vs, b.vc), 1) }));\n\n        const s = st.status;\n        if (s && now - (st.statusTs || 0) < STATUS_STALE_MS && now - (st.lastHealth || 0) >= HEALTH_MS) {\n            st.lastHealth = now;\n            const h = s.hull || {}, m = s.boom || {};\n            raw.push(point(\"health\", {\n                wifi_rssi_dbm: int(s.wifi_rssi_dbm),\n                hull_rssi_dbm: int(h.rssi_dbm), boom_rssi_dbm: int(m.rssi_dbm),\n                hull_hz: r(num(h.rate_hz), 1), boom_hz: r(num(m.rate_hz), 1),\n                hull_drops: int(h.drops), boom_drops: int(m.drops),\n                hull_bad: int(h.bad), boom_bad: int(m.bad)\n            }));\n        }\n    }\n    st.buf = emptyBuf();\n}\n\ncontext.set(\"st\", st);\nconst out1 = raw.filter(Boolean);\nconst out2 = summary.filter(Boolean);\nif (out1.length || out2.length || topic === \"store/tick\") {\n    node.status(running\n        ? { fill: \"green\", shape: \"dot\", text: \"logging \" + session.session_id }\n        : { fill: \"grey\", shape: \"ring\", text: \"no session - not logging\" });\n}\nreturn [out1.length ? { payload: out1 } : null, out2.length ? { payload: out2 } : null];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1170,
+        "y": 580,
+        "wires": [
+            [
+                "8b2f6e1d4c7a9035"
+            ],
+            [
+                "c4a9157e2d8b3f60"
+            ]
+        ],
+        "outputLabels": [
+            "dinghy_raw",
+            "dinghy_summary"
+        ]
+    },
+    {
+        "id": "e1f3a5c7b9d24680",
+        "type": "inject",
+        "z": "4808780c7bdb5d4f",
+        "name": "store tick 0.2 s",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "0.2",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "1",
+        "topic": "store/tick",
+        "x": 910,
+        "y": 640,
+        "wires": [
+            [
+                "5d1e0c7a3b9f4a21"
+            ]
+        ]
+    },
+    {
+        "id": "8b2f6e1d4c7a9035",
+        "type": "influxdb batch",
+        "z": "4808780c7bdb5d4f",
+        "influxdb": "7f16a18f9ad2a5a4",
+        "precision": "",
+        "retentionPolicy": "",
+        "name": "dinghy_raw",
+        "database": "database",
+        "precisionV18FluxV20": "ms",
+        "retentionPolicyV18Flux": "",
+        "org": "sailcoach",
+        "bucket": "dinghy_raw",
+        "x": 1430,
+        "y": 560,
+        "wires": []
+    },
+    {
+        "id": "c4a9157e2d8b3f60",
+        "type": "influxdb batch",
+        "z": "4808780c7bdb5d4f",
+        "influxdb": "7f16a18f9ad2a5a4",
+        "precision": "",
+        "retentionPolicy": "",
+        "name": "dinghy_summary",
+        "database": "database",
+        "precisionV18FluxV20": "ms",
+        "retentionPolicyV18Flux": "",
+        "org": "sailcoach",
+        "bucket": "dinghy_summary",
+        "x": 1440,
+        "y": 600,
+        "wires": []
     }
 ]
