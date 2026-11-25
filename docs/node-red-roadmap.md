@@ -24,7 +24,7 @@ Problems found (1 to 4 are fixed in the same PR as phase 1, see below):
    never exported, or the dashboard is not getting live data. (Question 1 below.)
 2. `True boom angle` checks `topic.endsWith('/orientation')`; `raw/hull` ends in
    `/hull`, and the status object moved from `link.NiclaMain` to `gw/status`
-   `hull` / `boom`. `influx clean up` reads `p.link.NiclaMain.*` and will throw
+   `hull` / `boom`. `azure clean up` reads `p.link.NiclaMain.*` and will throw
    when `link` is null.
 3. `Speed over ground cal` works out speed from positions even though `raw/gps`
    now sends `sog_kn` and `cog_deg` directly.
@@ -57,25 +57,37 @@ Also in this PR (Gerard confirmed the repo flow is the newest):
 - Inputs moved to `raw/hull`, `raw/boom`, `gw/status`, `raw/gps`, `raw/vane`.
 - `True boom angle` pairs hull and boom on `uptime_ms` and passes `cal_acc`
   to the widget.
-- `influx clean up` reads the new `gw/status` fields, no longer crashes before
+- `azure clean up` reads the new `gw/status` fields, no longer crashes before
   the first status message, and leaves out empty fields.
 - `Speed over ground cal` uses the GPS `utc` time and `sog_kn`, and now returns
   every fix (before, it only ever sent the first one, so the gauges froze).
 - `Map sensor data` takes wind from `raw/vane` `sensor_deg` when valid.
 - The broken `data clean up` stub is removed.
 
-## Phase 2: InfluxDB + Grafana on the Pi
+## Phase 2: InfluxDB + Grafana on the Pi (done, PRs #2 to #4)
 
-- Fix ingest so every `raw/*` topic feeds the processing nodes (if not already
-  done on the Pi).
-- One `Store` function that writes separate measurements (`attitude`, `boom`,
-  `wind`, `gps`, `performance`, `health`, `event`) downsampled to 2–5 Hz,
-  never writing 0 for missing data.
-- Tags on every point: `device_id`, `boat_id`, `sailor`, `session_id`.
-- Bucket `dinghy_raw` (30–90 days) plus an InfluxDB task for `dinghy_summary`.
-- A provisioned Grafana dashboard JSON in the repo: session picker, track map,
-  speed / heading / heel / boom on one time axis, race events as annotations.
-- Docker compose snippet for IOTstack (InfluxDB 2 + Grafana) if not running yet.
+- **Sessions** (`Race control`): a race and a session are the same thing.
+  START on the screen or `session_start` from the coach opens a session with a
+  new ID `<DEVICE_ID>_<YYYYMMDD>_<HHMMSS>` (UTC); STOP / `session_stop` ends it.
+  State is retained on `sailcoach/<DEVICE_ID>/session`. The screen has only
+  START and HOLD STOP (no reset, no countdown).
+- **`DEVICE_ID`** is set once per Pi as an env var on the Node-RED container
+  (`~/IOTstack/docker-compose.override.yml`), e.g. `unit01`.
+- **`Store (InfluxDB)`** writes only while a session runs: `attitude`, `boom`,
+  `wind` at 5 Hz, `gps` + `performance` at 1 Hz (simulator tagged
+  `source=sim`), `health` every 10 s, `event` on start/stop, and one
+  `session_summary` at stop. Tags: `device_id`, `session_id`, `boat_id`,
+  `sailor` (`unknown` until phase 3). One write request per second.
+- **Buckets**: `dinghy_raw` (14 days) and `dinghy_summary` (forever:
+  `session_summary` plus `summary_10s` from the task in
+  `influx/summary_10s.flux`). The old `Nical_01` writer is gone.
+- **Grafana**: `grafana/dinghy-session.json` (on each Pi only), set up as in
+  `grafana/README.md`.
+- Also fixed on the way: the race/session MQTT nodes used a `localhost`
+  broker (never connected inside Docker); the dashboard widget and Azure feed
+  are rate-limited to 5 Hz and 1 Hz; `sample_data` no longer sends fake data
+  to Azure every 3 s; the GPS simulator no longer floods Mosquitto after the
+  Pi's clock jumps (it pinned Node-RED at 100% CPU and dropped the screen).
 
 ## Phase 3: data contract with the Postgres side
 
@@ -124,5 +136,3 @@ Proposed contract (to confirm with the teammate):
 ## Still open
 
 - Exact Postgres table and column names (needed for phase 3).
-- Fields to log: is section 5 of the PDF the list, at 2–5 Hz? (phase 2)
-- Grafana: on each Pi only, or also in Azure for comparing boats? (phase 2)
