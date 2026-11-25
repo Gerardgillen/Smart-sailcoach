@@ -1,6 +1,8 @@
-// Node-RED settings for the coach's Azure VM.
-// Logins and secrets come from environment variables (azure/.env, never
-// committed), so this file holds nothing secret.
+// Node-RED settings for the coach's Azure VM (Node-RED installed with npm).
+// Start Node-RED with:  node-red --userDir ~/.node-red --settings <this file>
+// Logins and secrets come from environment variables, kept in
+// ~/.node-red/coach.env on the VM (never committed), so this file holds
+// nothing secret. See azure/README.md.
 //
 //   COACH_USER                login name for the editor and the dashboard (default "coach")
 //   COACH_PASS_HASH           bcrypt hash of the password (see azure/README.md)

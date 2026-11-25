@@ -8,7 +8,7 @@ This is Azure phase 2 (live fleet view). Race control, session requests and
 sailor lists come in later phases.
 
 ```
-Pi (unit01..04) ──MQTT──► Azure Mosquitto (container) ◄──MQTT── Coach Node-RED (this VM) ──► coach's laptop
+Pi (unit01..04) ──MQTT──► Azure Mosquitto (container) ◄──MQTT── Coach Node-RED (npm, on the VM) ──► coach's laptop
                  sailcoach/<unit>/live|status|session|event         /dashboard/fleet
 ```
 
@@ -20,7 +20,8 @@ Pi (unit01..04) ──MQTT──► Azure Mosquitto (container) ◄──MQTT─
 | `node-red/src/fleet-state.js` | `Fleet state` function: keeps the latest live, status, session and trail per boat |
 | `node-red/src/fleet-page.vue` | `Fleet page` template: the map, the boat cards and the event list |
 | `node-red/settings.js` | Node-RED settings: logins from environment variables, refuses to start without one |
-| `Dockerfile`, `docker-compose.yml`, `.env.example` | Runs it on the VM |
+| `node-red/coach.env.example` | The login and secret, copied to `~/.node-red/coach.env` on the VM |
+| `node-red/coach-nodered.service` | systemd service, so Node-RED runs all the time and starts on boot |
 | `../tools/fleet-sim/` | Fake boats `unit02` to `unit04`, for testing with one real Pi |
 
 ## The Fleet page
@@ -46,45 +47,65 @@ still shows the right age.
 
 ## Set up the VM (once)
 
-1. **Create the VM.** Azure portal > Virtual machines > Create. Ubuntu Server
-   24.04 LTS, size B1s or B1ms, same region as the broker (North Europe).
-   Allow SSH (22). After it is created: Networking > Add inbound port rule
-   for TCP 1880. Until phase 6 adds TLS, set **Source** to your own IP
-   address rather than Any, because the login travels over plain HTTP.
-2. **Install Docker** (SSH into the VM):
+This uses the Node-RED you already installed with npm (`sudo npm install -g
+node-red`, Node.js from NodeSource). No Docker. Commands run on the VM over SSH.
+
+1. **Port 1880** is already open if you can reach the editor at
+   `http://<vm-ip>:1880`. Until phase 6 adds TLS, the login travels over plain
+   HTTP, so in the Azure portal (VM > Networking) set the 1880 rule's
+   **Source** to your own IP address rather than Any.
+2. **Get the code**:
    ```bash
-   curl -fsSL https://get.docker.com | sudo sh
-   sudo usermod -aG docker $USER && newgrp docker
+   cd ~ && git clone https://github.com/Gerardgillen/Smart-sailcoach.git
    ```
-3. **Get the code**:
+   (Already cloned: `cd ~/Smart-sailcoach && git pull`.)
+3. **Install Dashboard 2** into your Node-RED folder:
    ```bash
-   git clone https://github.com/Gerardgillen/Smart-sailcoach.git
-   cd Smart-sailcoach/azure
+   cd ~/.node-red && npm install @flowfuse/node-red-dashboard@1.33.0
    ```
 4. **Make the login.** Pick a password and hash it:
    ```bash
-   docker run --rm --entrypoint node -w /usr/src/node-red nodered/node-red:4.0.9 \
-     -e "console.log(require('bcryptjs').hashSync(process.argv[1], 8))" 'your-password'
+   node-red admin hash-pw
    ```
-   Then `cp .env.example .env`, and in `.env` set `COACH_PASS_HASH` to that
-   hash (keep the single quotes) and `NODE_RED_CREDENTIAL_SECRET` to any long
-   random string (`openssl rand -hex 24`).
-5. **Start it**:
+   Then create the settings file for the secrets:
    ```bash
-   docker compose up -d --build
-   docker compose logs -f      # Ctrl+C to stop watching
+   cp ~/Smart-sailcoach/azure/node-red/coach.env.example ~/.node-red/coach.env
+   chmod 600 ~/.node-red/coach.env
+   nano ~/.node-red/coach.env
    ```
-   If the log says `COACH_PASS_HASH is not set`, step 4 is not done.
-6. **Import the flow.** Open `http://<vm>:1880`, log in, menu > Import >
+   Set `COACH_PASS_HASH` to the hash (keep the single quotes) and
+   `NODE_RED_CREDENTIAL_SECRET` to any long random string (`openssl rand -hex 24`).
+5. **Try it in the terminal first.** Stop any Node-RED that is already
+   running (Ctrl+C), then:
+   ```bash
+   set -a; . ~/.node-red/coach.env; set +a
+   node-red --userDir ~/.node-red --settings ~/Smart-sailcoach/azure/node-red/settings.js
+   ```
+   The log should say `Settings file : .../azure/node-red/settings.js`. If it
+   says `COACH_PASS_HASH is not set`, step 4 is not done. Your existing flows
+   in `~/.node-red/flows.json` are kept.
+6. **Import the flow.** Open `http://<vm-ip>:1880`, log in, menu > Import >
    select `azure/node-red/coach-flow.json` (or paste it) > Import > Deploy.
 7. **Broker login.** Double-click any MQTT node > the pencil next to
    `Azure Mosquitto` > Security > enter the broker's username and password >
    Update > Done > Deploy. The MQTT nodes should show "connected".
-8. Open `http://<vm>:1880/dashboard/fleet`. The browser asks for the same
+8. Open `http://<vm-ip>:1880/dashboard/fleet`. The browser asks for the same
    login. Your real Pi appears as soon as it sends `live`.
+9. **Keep it running** after you close SSH, and start it on boot. Ctrl+C the
+   terminal Node-RED, then:
+   ```bash
+   cd ~/Smart-sailcoach/azure/node-red
+   sed "s/YOURUSER/$(whoami)/g" coach-nodered.service | sudo tee /etc/systemd/system/coach-nodered.service
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now coach-nodered
+   ```
+   Check it with `systemctl status coach-nodered` and the log with
+   `journalctl -u coach-nodered -f`. Restart after a change with
+   `sudo systemctl restart coach-nodered`.
 
-To update later: `git pull`, then import `coach-flow.json` again and choose
-**Replace** when asked. The broker login is kept.
+To update later: `cd ~/Smart-sailcoach && git pull`, then import
+`coach-flow.json` again and choose **Replace** when asked. The broker login
+is kept.
 
 ## Test with four boats
 
@@ -110,4 +131,4 @@ Expected:
 
 To remove a fake boat that stays on the page, clear its retained topics:
 `mosquitto_pub -h <broker> -u <user> -P <password> -t sailcoach/unit02/status -r -n`
-(and the same for `session`), then restart the coach Node-RED.
+(and the same for `session`), then restart the coach Node-RED (`sudo systemctl restart coach-nodered`).

@@ -64,7 +64,7 @@ docker compose up -d --build
 
 ## Other folders
 
-- `azure/`: the coach's Node-RED for the Azure VM (Docker, Dashboard 2 Fleet page at `/dashboard/fleet`). `azure/node-red/coach-flow.json` is generated: edit `azure/node-red/src/`, then `node azure/tools/build-coach-flow.js`. Logins come from the git-ignored `azure/.env`. `tools/fleet-sim` publishes fake boats to the same topics for testing. Setup in `azure/README.md`.
+- `azure/`: the coach's Node-RED for the Azure VM (Node-RED installed with npm, not Docker; run with `--settings azure/node-red/settings.js`, as a systemd service; Dashboard 2 Fleet page at `/dashboard/fleet`). `azure/node-red/coach-flow.json` is generated: edit `azure/node-red/src/`, then `node azure/tools/build-coach-flow.js`. Logins come from `~/.node-red/coach.env` on the VM, never the repo. `tools/fleet-sim` publishes fake boats to the same topics for testing. Setup in `azure/README.md`.
 - `grafana/`: the per-Pi Grafana dashboard JSON and setup notes. `influx/`: the InfluxDB task that builds `summary_10s`.
 
 - `hardware/3d-prints/`: STL enclosures for the boom IMU and the wind vane. The highest `_V` number is the latest.
