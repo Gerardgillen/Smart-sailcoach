@@ -70,7 +70,7 @@ TinyGPSPlus gps;
 HardwareSerial gpsSerial(2);
 
 // ── MQTT ─────────────────────────────────────────────────────────
-const char *MQTT_HOST = "172.31.26.40";  // Raspberry Pi
+const char *MQTT_HOST = "r00270416pi.local";  // Raspberry Pi
 const int   MQTT_PORT = 1883;
 const char *MQTT_USER = "";
 const char *MQTT_PASSWORD = "";
