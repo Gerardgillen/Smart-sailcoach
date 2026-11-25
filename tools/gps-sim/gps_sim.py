@@ -35,7 +35,8 @@ def main():
     # time.time() can jump months forward when NTP sets the clock after boot.
     # With time.time() the loop then "caught up" by publishing as fast as it
     # could (thousands of messages a second) and swamped Mosquitto/Node-RED.
-    prev_lat, prev_lon, prev_t = lat, lon, time.monotonic()
+    # prev_t one step back, so the first message's speed is right (not ~0 s apart)
+    prev_lat, prev_lon, prev_t = lat, lon, time.monotonic() - dt
     next_t = time.monotonic()
     while True:
         h = math.radians(HEADING)
