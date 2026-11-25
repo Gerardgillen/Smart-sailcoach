@@ -1,0 +1,16 @@
+# Coach Node-RED on the Azure VM.  From this folder:
+#   docker compose up -d --build
+# Needs azure/.env (copy .env.example and fill it in). See README.md.
+services:
+  coach-nodered:
+    build: .
+    container_name: coach-nodered
+    restart: unless-stopped
+    ports:
+      - "1880:1880"
+    env_file: .env
+    environment:
+      TZ: Europe/Dublin
+    volumes:
+      - ./data:/data          # flows, broker credentials (encrypted), context
+    command: ["--settings", "/usr/src/node-red/coach-settings.js"]

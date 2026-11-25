@@ -10,3 +10,6 @@ __pycache__/
 **/include/secrets.h
 .env
 KEY_API.txt
+
+# Coach Node-RED runtime data on the Azure VM
+azure/data/
