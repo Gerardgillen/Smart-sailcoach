@@ -154,8 +154,8 @@
         "y": 120,
         "wires": [
             [
-                "d24edd04a033a73d",
-                "4e388d2ab0e5668a",
+                "a1b2c3d4e5f60718",
+                "b2c3d4e5f6071829",
                 "1ae39a943566811f",
                 "a3c1e7d2b9f04e61",
                 "5d1e0c7a3b9f4a21"
@@ -230,13 +230,13 @@
         "id": "949469d843e30a3c",
         "type": "inject",
         "z": "4808780c7bdb5d4f",
-        "name": "sample_data ",
+        "name": "sample_data (manual test only)",
         "props": [
             {
                 "p": "payload"
             }
         ],
-        "repeat": "3",
+        "repeat": "",
         "crontab": "",
         "once": false,
         "onceDelay": 0.1,
@@ -1037,5 +1037,55 @@
         "x": 1440,
         "y": 600,
         "wires": []
+    },
+    {
+        "id": "a1b2c3d4e5f60718",
+        "type": "delay",
+        "z": "4808780c7bdb5d4f",
+        "name": "widget 5 Hz (drop extra)",
+        "pauseType": "rate",
+        "timeout": "5",
+        "timeoutUnits": "seconds",
+        "rate": "5",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": true,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 490,
+        "y": 100,
+        "wires": [
+            [
+                "d24edd04a033a73d"
+            ]
+        ]
+    },
+    {
+        "id": "b2c3d4e5f6071829",
+        "type": "delay",
+        "z": "4808780c7bdb5d4f",
+        "name": "Azure 1 Hz (drop extra)",
+        "pauseType": "rate",
+        "timeout": "5",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": true,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 740,
+        "y": 240,
+        "wires": [
+            [
+                "4e388d2ab0e5668a"
+            ]
+        ]
     }
 ]
