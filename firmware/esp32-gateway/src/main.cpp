@@ -62,6 +62,7 @@ float vaneSensorDeg = 0.0f;
 uint16_t vaneRaw = 0;
 bool vaneValid = false;
 uint32_t lastVaneReadMs = 0;
+bool vaneReadBackoff = false;
 
 // ── GPS ───────────────────────────────────────────────────────────
 constexpr int GPS_RX_PIN = 16;
@@ -71,7 +72,7 @@ TinyGPSPlus gps;
 HardwareSerial gpsSerial(2);
 
 // ── MQTT ─────────────────────────────────────────────────────────
-const char *MQTT_HOST = "r00270416pi.local";  // Raspberry Pi
+const char *MQTT_HOST = "10.59.112.87";  // Raspberry Pi
 const int   MQTT_PORT = 1883;
 const char *MQTT_USER = "";
 const char *MQTT_PASSWORD = "";
@@ -95,6 +96,7 @@ const uint32_t PUBLISH_MIN_MS     = 50;   // max 20 Hz per topic to MQTT
 const uint32_t GPS_PUBLISH_MS     = 1000;
 const uint32_t GPS_SERIAL_MS      = 1000;
 const uint32_t ENCODER_READ_MS    = 100;
+const uint32_t VANE_ERROR_RETRY_MS = 3000;
 
 // ── One struct per Nicla ─────────────────────────────────────────
 struct Peer {
@@ -180,29 +182,35 @@ bool as5600Read(uint8_t reg, uint8_t *buf, uint8_t count) {
 
 void readVane() {
   uint32_t now = millis();
-  if (now - lastVaneReadMs < ENCODER_READ_MS) return;
+  uint32_t retryIntervalMs =
+      vaneReadBackoff ? VANE_ERROR_RETRY_MS : ENCODER_READ_MS;
+  if (now - lastVaneReadMs < retryIntervalMs) return;
   lastVaneReadMs = now;
 
   uint8_t status;
   if (!as5600Read(AS5600_STATUS_REG, &status, 1)) {
     vaneValid = false;
+    vaneReadBackoff = true;
     return;
   }
 
   if (!(status & 0x20)) {
     vaneValid = false;
+    vaneReadBackoff = false;
     return;
   }
 
   uint8_t bytes[2];
   if (!as5600Read(AS5600_RAW_ANGLE_REG, bytes, 2)) {
     vaneValid = false;
+    vaneReadBackoff = true;
     return;
   }
 
   vaneRaw = ((uint16_t(bytes[0]) << 8) | bytes[1]) & 0x0FFF;
   vaneSensorDeg = vaneRaw * (360.0f / 4096.0f);
   vaneValid = true;
+  vaneReadBackoff = false;
 }
 
 // ── Notification handling (runs in the NimBLE task) ─────────────
