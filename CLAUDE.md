@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Layout: `firmware/` (esp32-gateway, nicla-main, nicla-boom, wind-vane), `node-red/`, `dashboard/boat/`, `tools/` (gps-sim, azure-mqtt-test), `shared/` (sample payloads), `hardware/` (3D prints, KiCad), `docs/`.
+Layout: `firmware/` (esp32-gateway, nicla-main, nicla-boom, wind-vane), `node-red/`, `grafana/`, `influx/`, `dashboard/boat/`, `tools/` (gps-sim, azure-mqtt-test), `shared/` (sample payloads), `hardware/` (3D prints, KiCad), `docs/`.
 
 ## What this is
 
@@ -30,7 +30,7 @@ AS5600 wind vane (I2C, GPIO21/22) ────┘
 - Both Niclas start BHY2 in `NICLA_STANDALONE` mode on purpose, so the library does not start its own BLE service that would conflict.
 - **Gateway MQTT topics**: `raw/hull`, `raw/boom`, `raw/accel`, `raw/vane`, `raw/gps`, and `gw/status` (retained). The topic table and JSON shapes are in `firmware/esp32-gateway/README.md`; sample payloads are in `shared/data_stuct.txt` and `shared/raw data.txt` (these samples predate the topic rename). Check which topics the Node-RED flow subscribes to before relying on either.
 - Wi-Fi list, MQTT host and credentials, topics, and the vane `bowOffsetDeg` are constants at the top of `firmware/esp32-gateway/src/main.cpp (Wi-Fi networks are in the git-ignored `include/secrets.h`; copy `secrets.example.h`)`. The gateway tries each Wi-Fi network in turn. Wi-Fi modem sleep stays on deliberately because Wi-Fi and BLE share the radio, and BLE scan and connect are deliberately kept separate.
-- **Node-RED main flow** subscribes to the topics above plus `GPSSimData` (the simulator), matches boat and boom samples by timestamp to compute boom angle relative to the hull, handles calibration (Tare boom / Level boat / Reset), writes to InfluxDB (`http://influxdb2:8086`), republishes on `Smart_Boat/Data` to Azure, and serves the display WebSocket at `/ws/boat`. It needs `@flowfuse/node-red-dashboard` (Dashboard 2) and `node-red-contrib-influxdb`. The Pi runs IOTstack/Docker, so the broker host is `mosquitto`, not `localhost`.
+- **Node-RED main flow** subscribes to the topics above plus `GPSSimData` (the simulator), matches boat and boom samples by timestamp to compute boom angle relative to the hull, handles calibration (Tare boom / Level boat / Reset), writes to InfluxDB (`http://influxdb2:8086`, buckets `dinghy_raw` / `dinghy_summary`, only while a session runs; see the InfluxDB logging section of `node-red/README.md`), republishes on `Smart_Boat/Data` to Azure, and serves the display WebSocket at `/ws/boat`. It needs `@flowfuse/node-red-dashboard` (Dashboard 2) and `node-red-contrib-influxdb`. The Pi runs IOTstack/Docker, so the broker host is `mosquitto`, not `localhost`.
 
 ## Boat display (`dashboard/boat/`)
 
@@ -63,6 +63,8 @@ docker compose up -d --build
 ```
 
 ## Other folders
+
+- `grafana/`: the per-Pi Grafana dashboard JSON and setup notes. `influx/`: the InfluxDB task that builds `summary_10s`.
 
 - `hardware/3d-prints/`: STL enclosures for the boom IMU and the wind vane. The highest `_V` number is the latest.
 - `hardware/pcb/`: KiCad project; the schematic is currently empty.
