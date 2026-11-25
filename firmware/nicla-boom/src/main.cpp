@@ -89,7 +89,7 @@ void packQuat(uint8_t *dst, const float q[4]) {
 
 // Battery voltage from the Nicla's PMIC, in millivolts (0 = no reading)
 void updateBattery() {
-  float v = nicla::getBatteryVoltage();
+  float v = nicla::getCurrentBatteryVoltage();
   batteryMv = (v > 0.5f && v < 6.0f) ? (uint16_t)lroundf(v * 1000.0f) : 0;
   uint8_t b[2];
   memcpy(b, &batteryMv, 2);
@@ -100,6 +100,9 @@ void setup() {
   Serial.begin(115200);
   uint32_t t0 = millis();
   while (!Serial && millis() - t0 < 1500) {}
+
+  if (!nicla::begin()) Serial.println("[NICLA] PMIC initialization failed");
+  nicla::setBatteryNTCEnabled(true);
 
   // NICLA_STANDALONE: stop the BHY2 library starting its own BLE service
   bool sensorsOk = BHY2.begin(NICLA_STANDALONE);

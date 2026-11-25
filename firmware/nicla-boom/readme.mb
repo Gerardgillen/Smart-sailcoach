@@ -102,7 +102,7 @@ within the default BLE MTU payload.
 | Payload | 2 bytes, uint16 little-endian, battery voltage in millivolts (0 = no reading) |
 | Update rate | every 30 s, and once at start-up |
 
-The voltage comes from `nicla::getBatteryVoltage()`. The ESP32 gateway adds it
+The voltage comes from `nicla::getCurrentBatteryVoltage()`. The ESP32 gateway adds it
 to `gw/status` as `boom.battery_v`, and the Pi sends it to the coach as
 `boom_battery_v`. The serial status line shows it as `battery_mv`.
 
