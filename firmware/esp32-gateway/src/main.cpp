@@ -42,9 +42,10 @@ struct WifiCredential {
 };
 
 const WifiCredential WIFI_NETWORKS[] = {
+  {HOTSPOT_SSID, HOTSPOT_PASSWORD},
   {TEST_WIFI_SSID, TEST_WIFI_PASSWORD},
   {PROD_WIFI_SSID, PROD_WIFI_PASSWORD},
-  {HOTSPOT_SSID, HOTSPOT_PASSWORD},
+  
 };
 const size_t WIFI_NETWORK_COUNT =
     sizeof(WIFI_NETWORKS) / sizeof(WIFI_NETWORKS[0]);
