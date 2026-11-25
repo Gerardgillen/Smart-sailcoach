@@ -31,13 +31,18 @@ def main():
     step_m = speed_ms * dt
     print(f"Publishing to '{TOPIC}' at {RATE_HZ} Hz, {SPEED_KMH} km/h, step {step_m:.2f} m")
 
-    prev_lat, prev_lon, prev_t = lat, lon, time.time()
-    next_t = time.time()
+    # time.monotonic() for the timing: the Pi has no clock battery, so
+    # time.time() can jump months forward when NTP sets the clock after boot.
+    # With time.time() the loop then "caught up" by publishing as fast as it
+    # could (thousands of messages a second) and swamped Mosquitto/Node-RED.
+    # prev_t one step back, so the first message's speed is right (not ~0 s apart)
+    prev_lat, prev_lon, prev_t = lat, lon, time.monotonic() - dt
+    next_t = time.monotonic()
     while True:
         h = math.radians(HEADING)
         lat += (step_m * math.cos(h)) / M_PER_DEG_LAT
         lon += (step_m * math.sin(h)) / (M_PER_DEG_LAT * math.cos(math.radians(lat)))
-        now = time.time()
+        now = time.monotonic()
 
         # Speed over ground calculated from position change (like you would with real GPS)
         dy = (lat - prev_lat) * M_PER_DEG_LAT
@@ -51,11 +56,15 @@ def main():
             "sog_knots": round(sog_ms * 1.943844, 2),
             "cog_deg": HEADING,
             "fix": True, "simulated": True,
-            "timestamp": int(now * 1000),
+            "timestamp": int(time.time() * 1000),
         }
         client.publish(TOPIC, json.dumps(payload))
         next_t += dt
-        time.sleep(max(0, next_t - time.time()))
+        delay = next_t - time.monotonic()
+        if delay < 0:              # fell behind: carry on from now, never burst to catch up
+            next_t = time.monotonic()
+            delay = 0
+        time.sleep(delay)
 
 if __name__ == "__main__":
     main()
