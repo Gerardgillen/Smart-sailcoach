@@ -70,7 +70,8 @@
         "wires": [
             [
                 "a3c1e7d2b9f04e61",
-                "5d1e0c7a3b9f4a21"
+                "5d1e0c7a3b9f4a21",
+                "f1ee7fd0a2b3c4d5"
             ]
         ]
     },
@@ -134,7 +135,8 @@
         "wires": [
             [
                 "c659a37b9ec17aef",
-                "5d1e0c7a3b9f4a21"
+                "5d1e0c7a3b9f4a21",
+                "f1ee7fd0a2b3c4d5"
             ]
         ]
     },
@@ -155,10 +157,10 @@
         "wires": [
             [
                 "a1b2c3d4e5f60718",
-                "b2c3d4e5f6071829",
                 "1ae39a943566811f",
                 "a3c1e7d2b9f04e61",
-                "5d1e0c7a3b9f4a21"
+                "5d1e0c7a3b9f4a21",
+                "f1ee7fd0a2b3c4d5"
             ]
         ]
     },
@@ -189,69 +191,6 @@
         ]
     },
     {
-        "id": "4e388d2ab0e5668a",
-        "type": "function",
-        "z": "4808780c7bdb5d4f",
-        "name": "azure clean up",
-        "func": "// Flattens the \"True boom angle\" output for the Azure feed (Smart_Boat/Data).\n// InfluxDB is written by \"Store (InfluxDB)\" since phase 2; Azure changes in phase 4.\n// Link health comes from the gateway's gw/status message (may not have\n// arrived yet, so every field is optional). Phase 2 replaces this node.\nconst p = msg.payload || {};\nconst link = p.link || {};\nconst hull = link.hull || {};\nconst boom = link.boom || {};\n\nconst fields = {\n    heading: p.heading,\n    heel: p.heel,\n    pitch: p.pitch,\n    boom: p.boom,\n    boomLast: p.boomLast,\n    boomTared: p.boomTared,\n    boatOk: p.boatOk,\n    boomOk: p.boomOk,\n    link_online: link.online,\n    wifi_rssi_dbm: link.wifi_rssi_dbm,\n    hull_connected: hull.connected,\n    hull_hz: hull.rate_hz,\n    hull_age_ms: hull.age_ms,\n    hull_rssi_dbm: hull.rssi_dbm,\n    hull_bad: hull.bad,\n    hull_drops: hull.drops,\n    boom_connected: boom.connected,\n    boom_hz: boom.rate_hz,\n    boom_age_ms: boom.age_ms,\n    boom_rssi_dbm: boom.rssi_dbm,\n    boom_bad: boom.bad,\n    boom_drops: boom.drops\n};\n// InfluxDB rejects null/undefined fields: leave them out instead.\nfor (const k of Object.keys(fields)) {\n    if (fields[k] === null || fields[k] === undefined) delete fields[k];\n}\n\nconst tags = { boat: \"dinghy1\" };   // tag, useful later if you have several boats\nconst device = flow.get(\"deviceId\");\nconst user = flow.get(\"userName\");\nif (device != null && device !== \"\") tags.device = device;\nif (user != null && user !== \"\") tags.user = user;\n\nmsg.payload = [fields, tags];\nreturn msg;\n",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 940,
-        "y": 200,
-        "wires": [
-            [
-                "e0f4b4ca2672a3dc"
-            ]
-        ]
-    },
-    {
-        "id": "e0f4b4ca2672a3dc",
-        "type": "mqtt out",
-        "z": "4808780c7bdb5d4f",
-        "name": "AzureMQTT",
-        "topic": "Smart_Boat/Data",
-        "qos": "",
-        "retain": "",
-        "respTopic": "",
-        "contentType": "",
-        "userProps": "",
-        "correl": "",
-        "expiry": "",
-        "broker": "cce352a7946a1681",
-        "x": 1170,
-        "y": 320,
-        "wires": []
-    },
-    {
-        "id": "949469d843e30a3c",
-        "type": "inject",
-        "z": "4808780c7bdb5d4f",
-        "name": "sample_data (manual test only)",
-        "props": [
-            {
-                "p": "payload"
-            }
-        ],
-        "repeat": "",
-        "crontab": "",
-        "once": false,
-        "onceDelay": 0.1,
-        "topic": "",
-        "payload": "{\"heading\":245.4,\"heel\":14.2,\"pitch\":2.8,\"boom\":22.5,\"boomLast\":22.1,\"boomTared\":true,\"boatOk\":true,\"boomOk\":true,\"link\":{\"online\":true,\"wifi_rssi\":-64,\"NiclaMain\":{\"connected\":true,\"hz\":20,\"age_ms\":48,\"rssi\":-58,\"bad\":0,\"drops\":2},\"NiclaBoom\":{\"connected\":true,\"hz\":19.8,\"age_ms\":52,\"rssi\":-67,\"bad\":1,\"drops\":5}}}",
-        "payloadType": "json",
-        "x": 960,
-        "y": 320,
-        "wires": [
-            [
-                "e0f4b4ca2672a3dc"
-            ]
-        ]
-    },
-    {
         "id": "86144e5eae3a10b2",
         "type": "mqtt in",
         "z": "4808780c7bdb5d4f",
@@ -270,7 +209,8 @@
             [
                 "f2e8e8db011e5e1a",
                 "a3c1e7d2b9f04e61",
-                "5d1e0c7a3b9f4a21"
+                "5d1e0c7a3b9f4a21",
+                "f1ee7fd0a2b3c4d5"
             ]
         ]
     },
@@ -292,7 +232,8 @@
         "wires": [
             [
                 "1ae39a943566811f",
-                "5d1e0c7a3b9f4a21"
+                "5d1e0c7a3b9f4a21",
+                "f1ee7fd0a2b3c4d5"
             ]
         ]
     },
@@ -393,7 +334,7 @@
         "type": "function",
         "z": "4808780c7bdb5d4f",
         "name": "Race control",
-        "func": "// ================================================================\n// RACE CONTROL - one START/STOP that is both the race and the session\n// ================================================================\n// Screen sends (WebSocket):  {\"cmd\":\"start\",\"source\":\"screen\"}   {\"cmd\":\"stop\",\"source\":\"screen\"}\n// Shore sends (MQTT):        {\"cmd\":\"session_start\",\"boat\":\"all\"} {\"cmd\":\"session_stop\",\"boat\":\"all\"}\n//                            (\"start\"/\"stop\" work too; \"boat\" can be \"all\" or this kit's DEVICE_ID)\n// START begins the race timer AND a new session with a new session_id.\n// STOP ends both. A race is a session: there is no separate reset.\n// The state lives here in Node-RED, so the screen and the shore always\n// agree. Pressing START twice (screen + shore) is ignored.\n//\n// Outputs: 1 = refresh the screen, 2 = MQTT out (race state + session state,\n// both retained), 3 = event points for the Store node (InfluxDB).\n\nconst DEVICE_ID = env.get(\"DEVICE_ID\") || env.get(\"BOAT_ID\") || \"unit01\";\nconst BOAT_ID = env.get(\"BOAT_ID\") || DEVICE_ID;\n\nlet c = msg.payload;\nif (typeof c === \"string\") {\n    try { c = JSON.parse(c); } catch (e) { c = { cmd: c }; }\n}\nif (!c || !c.cmd) return null;\n\nlet cmd = String(c.cmd).toLowerCase();\nif (cmd === \"session_start\") cmd = \"start\";\nif (cmd === \"session_stop\" || cmd === \"reset\") cmd = \"stop\";   // reset kept only for old shore buttons\nconst source = c.source || (msg.topic && msg.topic.indexOf(\"race/cmd\") >= 0 ? \"shore\" : \"screen\");\n\n// Shore commands can be for one boat (by kit ID or boat ID) or every boat\nif (c.boat && c.boat !== \"all\" && c.boat !== DEVICE_ID && c.boat !== BOAT_ID) return null;\n\nconst now = Date.now();\nlet race = flow.get(\"race\") || { state: \"idle\", startAt: null, endAt: null, source: null,\n                                  dist: 0, timeS: 0, max: 0, lastTick: null };\n// Kept in global context so the Store node can read it\nlet session = global.get(\"session\") || { state: \"stopped\" };\nlet changed = false;\nlet ev = null;\n\nfunction pad(n) { return String(n).padStart(2, \"0\"); }\nfunction makeSessionId(t) {\n    const d = new Date(t);\n    return DEVICE_ID + \"_\" + d.getUTCFullYear() + pad(d.getUTCMonth() + 1) + pad(d.getUTCDate()) +\n           \"_\" + pad(d.getUTCHours()) + pad(d.getUTCMinutes()) + pad(d.getUTCSeconds());\n}\n\nif (cmd === \"start\" && race.state !== \"racing\") {\n    race = { state: \"racing\", startAt: now, endAt: null, source: source,\n             dist: 0, timeS: 0, max: 0, lastTick: now };\n    session = { state: \"running\", session_id: makeSessionId(now), device_id: DEVICE_ID,\n                boat_id: BOAT_ID, started_at: now, ended_at: null, by: source };\n    if (c.coach_session) session.coach_session = String(c.coach_session);\n    changed = true;\n    ev = { type: \"session_start\", by: source, t: now };\n} else if (cmd === \"stop\" && (race.state === \"racing\" || race.state === \"countdown\")) {\n    race.state = \"finished\";\n    race.endAt = now;\n    session.state = \"stopped\";\n    session.ended_at = now;\n    session.stopped_by = source;\n    changed = true;\n    ev = { type: \"session_stop\", by: source, t: now,\n           duration_s: Math.round((now - session.started_at) / 1000) };\n}\n\nflow.set(\"race\", race);\nglobal.set(\"session\", session);\n\n// Output 2: retained race state and session state for shore (MQTT).\n// \"hello\" (screen just connected) republishes both without changing anything.\nlet mqttOut = null;\nif (changed || cmd === \"hello\") {\n    mqttOut = [\n        { topic: \"sailcoach/\" + BOAT_ID + \"/race/state\", retain: true,\n          payload: { boat: BOAT_ID, event: cmd, by: source, state: race.state,\n                     startAt: race.startAt, endAt: race.endAt,\n                     session_id: session.session_id || null, t: now } },\n        { topic: \"sailcoach/\" + DEVICE_ID + \"/session\", retain: true, payload: session }\n    ];\n}\n\n// Output 3: the event for the Store node to write to InfluxDB\nconst eventOut = ev ? { topic: \"event\", payload: ev, session: session } : null;\n\nif (changed) node.status({ fill: session.state === \"running\" ? \"green\" : \"grey\", shape: \"dot\",\n                           text: (session.session_id || \"\") + \" \" + session.state + \" (\" + source + \")\" });\nreturn [{ payload: \"refresh\" }, mqttOut, eventOut];\n",
+        "func": "// ================================================================\n// RACE CONTROL - one START/STOP that is both the race and the session\n// ================================================================\n// Screen sends (WebSocket):  {\"cmd\":\"start\",\"source\":\"screen\"}   {\"cmd\":\"stop\",\"source\":\"screen\"}\n// Shore sends (MQTT):        {\"cmd\":\"session_start\",\"boat\":\"all\"} {\"cmd\":\"session_stop\",\"boat\":\"all\"}\n//                            (\"start\"/\"stop\" work too; \"boat\" can be \"all\" or this kit's DEVICE_ID)\n// START begins the race timer AND a new session with a new session_id.\n// STOP ends both. A race is a session: there is no separate reset.\n// The state lives here in Node-RED, so the screen and the shore always\n// agree. Pressing START twice (screen + shore) is ignored.\n//\n// Outputs: 1 = refresh the screen, 2 = MQTT out to the Pi broker AND Azure\n// (race state + session state, both retained), 3 = event points for the Store node (InfluxDB).\n\nconst DEVICE_ID = env.get(\"DEVICE_ID\") || env.get(\"BOAT_ID\") || \"unit01\";\nconst BOAT_ID = env.get(\"BOAT_ID\") || DEVICE_ID;\n\nlet c = msg.payload;\nif (typeof c === \"string\") {\n    try { c = JSON.parse(c); } catch (e) { c = { cmd: c }; }\n}\nif (!c || !c.cmd) return null;\n\nlet cmd = String(c.cmd).toLowerCase();\nif (cmd === \"session_start\") cmd = \"start\";\nif (cmd === \"session_stop\" || cmd === \"reset\") cmd = \"stop\";   // reset kept only for old shore buttons\nconst source = c.source || (msg.topic && msg.topic.indexOf(\"race/cmd\") >= 0 ? \"shore\" : \"screen\");\n\n// Shore commands can be for one boat (by kit ID or boat ID) or every boat\nif (c.boat && c.boat !== \"all\" && c.boat !== DEVICE_ID && c.boat !== BOAT_ID) return null;\n\nconst now = Date.now();\nlet race = flow.get(\"race\") || { state: \"idle\", startAt: null, endAt: null, source: null,\n                                  dist: 0, timeS: 0, max: 0, lastTick: null };\n// Kept in global context so the Store node can read it\nlet session = global.get(\"session\") || { state: \"stopped\" };\nlet changed = false;\nlet ev = null;\n\nfunction pad(n) { return String(n).padStart(2, \"0\"); }\nfunction makeSessionId(t) {\n    const d = new Date(t);\n    return DEVICE_ID + \"_\" + d.getUTCFullYear() + pad(d.getUTCMonth() + 1) + pad(d.getUTCDate()) +\n           \"_\" + pad(d.getUTCHours()) + pad(d.getUTCMinutes()) + pad(d.getUTCSeconds());\n}\n\nif (cmd === \"start\" && race.state !== \"racing\") {\n    race = { state: \"racing\", startAt: now, endAt: null, source: source,\n             dist: 0, timeS: 0, max: 0, lastTick: now };\n    session = { state: \"running\", session_id: makeSessionId(now), device_id: DEVICE_ID,\n                boat_id: BOAT_ID, started_at: now, ended_at: null, by: source };\n    if (c.coach_session) session.coach_session = String(c.coach_session);\n    changed = true;\n    ev = { type: \"session_start\", by: source, t: now };\n} else if (cmd === \"stop\" && (race.state === \"racing\" || race.state === \"countdown\")) {\n    race.state = \"finished\";\n    race.endAt = now;\n    session.state = \"stopped\";\n    session.ended_at = now;\n    session.stopped_by = source;\n    changed = true;\n    ev = { type: \"session_stop\", by: source, t: now,\n           duration_s: Math.round((now - session.started_at) / 1000) };\n}\n\nflow.set(\"race\", race);\nglobal.set(\"session\", session);\n\n// Output 2: retained race state and session state for shore (MQTT).\n// \"hello\" (screen just connected) republishes both without changing anything.\nlet mqttOut = null;\nif (changed || cmd === \"hello\") {\n    mqttOut = [\n        { topic: \"sailcoach/\" + DEVICE_ID + \"/race/state\", retain: true,\n          payload: { boat: BOAT_ID, event: cmd, by: source, state: race.state,\n                     startAt: race.startAt, endAt: race.endAt,\n                     session_id: session.session_id || null, t: now } },\n        { topic: \"sailcoach/\" + DEVICE_ID + \"/session\", retain: true, payload: session }\n    ];\n}\n\n// Kept so \"Fleet feed (Azure)\" can re-send them to Azure every 60 s\nif (mqttOut) flow.set(\"lastStateMsgs\", mqttOut);\n\n// Output 3: the event for the Store node to write to InfluxDB\nconst eventOut = ev ? { topic: \"event\", payload: ev, session: session } : null;\n\nif (changed) node.status({ fill: session.state === \"running\" ? \"green\" : \"grey\", shape: \"dot\",\n                           text: (session.session_id || \"\") + \" \" + session.state + \" (\" + source + \")\" });\nreturn [{ payload: \"refresh\" }, mqttOut, eventOut];\n",
         "outputs": 3,
         "timeout": 0,
         "noerr": 0,
@@ -408,11 +349,13 @@
                 "4fb64c5b713150c3"
             ],
             [
-                "fb18e7b7b58f5767"
+                "fb18e7b7b58f5767",
+                "f1ee7fd0a2b3c4d7"
             ],
             [
                 "a7e3c1d95b2f4e60",
-                "5d1e0c7a3b9f4a21"
+                "5d1e0c7a3b9f4a21",
+                "f1ee7fd0a2b3c4d5"
             ]
         ]
     },
@@ -526,8 +469,7 @@
         "y": 520,
         "wires": [
             [
-                "7d9f4c025566db0a",
-                "4e388d2ab0e5668a"
+                "7d9f4c025566db0a"
             ]
         ]
     },
@@ -791,30 +733,30 @@
     {
         "id": "cce352a7946a1681",
         "type": "mqtt-broker",
-        "name": "AzzureBrokcker",
+        "name": "Azure broker",
         "broker": "gerard-mqtt-11377.northeurope.azurecontainer.io",
         "port": 1883,
-        "clientid": "",
+        "clientid": "sailcoach-${DEVICE_ID}",
         "autoConnect": true,
         "usetls": false,
         "protocolVersion": 4,
-        "keepalive": 60,
+        "keepalive": 30,
         "cleansession": true,
         "autoUnsubscribe": true,
-        "birthTopic": "",
-        "birthQos": "0",
-        "birthRetain": "false",
-        "birthPayload": "",
+        "birthTopic": "sailcoach/${DEVICE_ID}/status",
+        "birthQos": "1",
+        "birthRetain": "true",
+        "birthPayload": "{\"online\":true,\"device_id\":\"${DEVICE_ID}\"}",
         "birthMsg": {},
         "closeTopic": "",
         "closeQos": "0",
         "closeRetain": "false",
         "closePayload": "",
         "closeMsg": {},
-        "willTopic": "",
-        "willQos": "0",
-        "willRetain": "false",
-        "willPayload": "",
+        "willTopic": "sailcoach/${DEVICE_ID}/status",
+        "willQos": "1",
+        "willRetain": "true",
+        "willPayload": "{\"online\":false,\"device_id\":\"${DEVICE_ID}\"}",
         "willMsg": {},
         "userProps": "",
         "sessionExpiry": ""
@@ -1064,27 +1006,85 @@
         ]
     },
     {
-        "id": "b2c3d4e5f6071829",
-        "type": "delay",
+        "id": "f1ee7fd0a2b3c4d5",
+        "type": "function",
         "z": "4808780c7bdb5d4f",
-        "name": "Azure 1 Hz (drop extra)",
-        "pauseType": "rate",
-        "timeout": "5",
-        "timeoutUnits": "seconds",
-        "rate": "1",
-        "nbRateUnits": "1",
-        "rateUnits": "second",
-        "randomFirst": "1",
-        "randomLast": "5",
-        "randomUnits": "seconds",
-        "drop": true,
-        "allowrate": false,
+        "name": "Fleet feed (Azure)",
+        "func": "// ================================================================\n// FLEET FEED - what the coach's Azure Node-RED sees of this boat\n// ================================================================\n// Inputs (all wired into this node):\n//   output of \"True boom angle\"  {heading, heel, pitch, boom, boatOk, boomOk}\n//   raw/gps      {fix, lat, lon, sog_kn, cog_deg, sats, hdop}   <- ESP32 gateway\n//   GPSSimData   {lat, lon, sog_knots, cog_deg}                 <- tools/gps-sim\n//   raw/vane     {valid, sensor_deg}                            <- wind vane\n//   gw/status    {online, wifi_rssi_dbm, hull:{...}, boom:{...}} <- gateway health\n//   topic \"event\" from \"Race control\" output 3 (session_start / session_stop)\n//   topic \"fleet/tick\" from the 1 s inject\n//\n// Output: MQTT messages for the Azure broker (topic set on each message):\n//   sailcoach/<DEVICE_ID>/live     every 1 s, not retained\n//   sailcoach/<DEVICE_ID>/status   every 10 s and when health changes, retained\n//                                  (the Azure broker node's Last Will sets it to {\"online\":false})\n//   sailcoach/<DEVICE_ID>/event    session start / stop, as it happens\n//   sailcoach/<DEVICE_ID>/session and .../race/state are re-sent (retained)\n//                                  every 60 s, so the coach gets them back\n//                                  even if the Azure broker restarted.\n// Only this reduced data leaves the boat. A missing or stale value is\n// left out of the message, never sent as 0.\n\nconst DEVICE_ID = env.get(\"DEVICE_ID\") || env.get(\"BOAT_ID\") || \"unit01\";\nconst BASE = \"sailcoach/\" + DEVICE_ID + \"/\";\n\nconst STALE_MS = 3000;          // sensor data older than this is not sent\nconst STATUS_MS = 10000;        // status at least this often\nconst STATE_RESEND_MS = 60000;  // session + race state re-sent this often\nconst GW_STALE_MS = 10000;      // gw/status is sent every 2 s; 10 s silent = gateway offline\nconst REAL_GPS_WINS_MS = 10000; // simulator is ignored while the real GPS has a fix\nconst MAX_SOG_KN = 40;          // faster than this is bad GPS data\n\nconst now = Date.now();\nconst topic = String(msg.topic || \"\");\nconst st = context.get(\"st\") || {};\nconst num = v => (typeof v === \"number\" && Number.isFinite(v)) ? v : null;\nconst r = (v, d) => num(v) === null ? undefined : Math.round(v * 10 ** d) / 10 ** d;\nconst fresh = ts => !!ts && now - ts < STALE_MS;\nconst RAD = Math.PI / 180;\n\nlet p = msg.payload;\nif (typeof p === \"string\") { try { p = JSON.parse(p); } catch (e) { p = null; } }\n\nconst out = [];\nfunction send(t, payload, retain) { out.push({ topic: BASE + t, payload, retain: !!retain, qos: retain ? 1 : 0 }); }\nfunction clean(o) { for (const k of Object.keys(o)) if (o[k] === undefined || o[k] === null) delete o[k]; return o; }\n\nfunction buildStatus() {\n    const s = st.gw || {};\n    const gwOk = !!st.gwTs && now - st.gwTs < GW_STALE_MS && s.online !== false;\n    const h = s.hull || {}, b = s.boom || {};\n    const session = global.get(\"session\") || { state: \"stopped\" };\n    return clean({\n        online: true,\n        ts: new Date(now).toISOString(),\n        device_id: DEVICE_ID,\n        gateway_online: gwOk,\n        hull_ok: fresh(st.boatTs),\n        boom_ok: fresh(st.boomTs),\n        vane_ok: fresh(st.vaneTs),\n        gps_fix: fresh(st.gpsTs),\n        gps_source: fresh(st.gpsTs) ? st.gps.source : undefined,\n        wifi_rssi_dbm: gwOk ? num(s.wifi_rssi_dbm) : undefined,\n        hull_hz: gwOk ? r(num(h.rate_hz), 1) : undefined,\n        boom_hz: gwOk ? r(num(b.rate_hz), 1) : undefined,\n        boom_battery_v: gwOk ? r(num(b.battery_v), 2) : undefined,\n        session_state: session.state\n    });\n}\n\n// ── Inputs: keep the latest value of each ───────────────────────\nif (topic === \"event\") {\n    if (p && p.type) {\n        const s = msg.session || global.get(\"session\") || {};\n        send(\"event\", clean({ type: p.type, by: p.by, ts: new Date(p.t || now).toISOString(),\n                              session_id: s.session_id, duration_s: num(p.duration_s) }), false);\n    }\n}\nelse if (p && typeof p.heading === \"number\" && \"boatOk\" in p) {\n    if (p.boatOk) {\n        st.boat = { heading: p.heading, heel: p.heel, pitch: p.pitch };\n        st.boatTs = now;\n    }\n    if (p.boomOk && num(p.boom) !== null) { st.boom = p.boom; st.boomTs = now; }\n}\nelse if (topic === \"raw/vane\") {\n    if (p && p.valid !== false && num(Number(p.sensor_deg)) !== null) {\n        // average the readings of the last second as an angle (359 and 1 -> 0)\n        if (!fresh(st.vaneTs)) st.vane = { s: 0, c: 0 };\n        const a = Number(p.sensor_deg) * RAD;\n        st.vane.s += Math.sin(a); st.vane.c += Math.cos(a);\n        st.vaneTs = now;\n    }\n}\nelse if (topic === \"gw/status\") {\n    if (p && typeof p === \"object\") {\n        const was = st.gw && st.gw.online !== false;\n        st.gw = p; st.gwTs = now;\n        if (was !== (p.online !== false)) st.lastStatus = 0;   // gateway came up or went down: send now\n    }\n}\nelse if (topic === \"raw/gps\" || topic === \"GPSSimData\") {\n    const sim = topic === \"GPSSimData\" || (p && p.simulated === true);\n    const lat = p ? num(p.lat ?? p.latitude) : null;\n    const lon = p ? num(p.lon ?? p.longitude) : null;\n    const fix = p && p.fix !== false && lat !== null && lon !== null\n        && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat === 0 && lon === 0);\n    if (fix && !sim) st.realFixTs = now;\n    if (fix && (!sim || now - (st.realFixTs || 0) > REAL_GPS_WINS_MS)) {\n        let sog = num(p.sog_kn ?? p.sog_knots);\n        if (sog === null && num(p.sog_kmh) !== null) sog = p.sog_kmh / 1.852;\n        if (sog !== null && (sog < 0 || sog > MAX_SOG_KN)) sog = null;\n        st.gps = { lat, lon, sog, cog: num(p.cog_deg), sats: num(p.sats), source: sim ? \"sim\" : \"gps\" };\n        st.gpsTs = now;\n    }\n}\n\n// ── Tick: live every second, status and state when due ──────────\nelse if (topic === \"fleet/tick\") {\n    const session = global.get(\"session\") || { state: \"stopped\" };\n    const running = session.state === \"running\";\n    const live = {\n        ts: new Date(now).toISOString(),\n        device_id: DEVICE_ID,\n        boat_id: session.boat_id || env.get(\"BOAT_ID\") || DEVICE_ID,\n        sailor: session.sailor || flow.get(\"userName\") || \"unknown\",\n        session_id: running ? session.session_id : undefined,\n        session_state: session.state\n    };\n    if (fresh(st.gpsTs)) {\n        const g = st.gps;\n        Object.assign(live, { lat: r(g.lat, 6), lon: r(g.lon, 6), sog_kn: r(g.sog, 2),\n                              cog_deg: r(g.cog, 1), sats: g.sats, source: g.source });\n    }\n    if (fresh(st.boatTs)) {\n        Object.assign(live, { heading_deg: r(st.boat.heading, 1), heel_deg: r(st.boat.heel, 1),\n                              pitch_deg: r(st.boat.pitch, 1) });\n    }\n    if (fresh(st.boomTs)) live.boom_deg = r(st.boom, 1);\n    if (fresh(st.vaneTs) && (st.vane.s || st.vane.c)) {\n        live.vane_deg = r(Math.atan2(st.vane.s, st.vane.c) / RAD, 1);   // -180..180\n        st.vane = { s: 0, c: 0 };\n    }\n    send(\"live\", clean(live), false);\n\n    const status = buildStatus();\n    const key = JSON.stringify([status.gateway_online, status.hull_ok, status.boom_ok,\n                                status.vane_ok, status.gps_fix, status.session_state]);\n    if (key !== st.statusKey || now - (st.lastStatus || 0) >= STATUS_MS) {\n        st.statusKey = key; st.lastStatus = now;\n        send(\"status\", status, true);\n    }\n\n    // Re-send the retained session + race state messages from \"Race control\"\n    if (now - (st.lastStateResend || 0) >= STATE_RESEND_MS) {\n        st.lastStateResend = now;\n        const last = flow.get(\"lastStateMsgs\");\n        if (Array.isArray(last)) for (const m of last) out.push({ topic: m.topic, payload: m.payload, retain: true, qos: 1 });\n    }\n    node.status({ fill: status.gateway_online ? \"green\" : \"yellow\", shape: \"dot\",\n                  text: DEVICE_ID + (running ? \" \" + session.session_id : \" no session\") +\n                        (status.gateway_online ? \"\" : \" (gateway offline)\") });\n}\n\ncontext.set(\"st\", st);\nreturn out.length ? [out] : null;\n",
         "outputs": 1,
-        "x": 740,
-        "y": 240,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 990,
+        "y": 260,
         "wires": [
             [
-                "4e388d2ab0e5668a"
+                "f1ee7fd0a2b3c4d7"
+            ]
+        ]
+    },
+    {
+        "id": "f1ee7fd0a2b3c4d6",
+        "type": "inject",
+        "z": "4808780c7bdb5d4f",
+        "name": "fleet tick 1 s",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "1",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "2",
+        "topic": "fleet/tick",
+        "x": 770,
+        "y": 300,
+        "wires": [
+            [
+                "f1ee7fd0a2b3c4d5"
+            ]
+        ]
+    },
+    {
+        "id": "f1ee7fd0a2b3c4d7",
+        "type": "mqtt out",
+        "z": "4808780c7bdb5d4f",
+        "name": "To Azure (sailcoach/<DEVICE_ID>/...)",
+        "topic": "",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "cce352a7946a1681",
+        "x": 1240,
+        "y": 260,
+        "wires": []
+    },
+    {
+        "id": "f1ee7fd0a2b3c4d8",
+        "type": "mqtt in",
+        "z": "4808780c7bdb5d4f",
+        "name": "Coach commands (Azure)",
+        "topic": "sailcoach/race/cmd",
+        "qos": "1",
+        "datatype": "auto-detect",
+        "broker": "cce352a7946a1681",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 440,
+        "y": 720,
+        "wires": [
+            [
+                "5cc0d032041de0a9"
             ]
         ]
     }

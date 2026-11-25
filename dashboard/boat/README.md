@@ -93,7 +93,7 @@ Shore command examples:
 
 - Node-RED holds the race state, so the screen and the shore always agree. If both press START, the second one is ignored.
 - A race and a session are the same thing: START begins the timer and a new session ID, STOP ends both (see `node-red/README.md`, Sessions). There is no countdown or reset in the main Pi flow.
-- Every change is published retained on `sailcoach/<BOAT_ID>/race/state`, for example `{"event":"start","by":"shore","state":"racing","startAt":...}`, so the shore and InfluxDB can see it.
+- Every change is published retained on `sailcoach/<DEVICE_ID>/race/state`, for example `{"event":"start","by":"shore","state":"racing","startAt":...}`, so the shore and InfluxDB can see it.
 - The shore commands reach the boat over whatever connects the two brokers. If the boat and shore each have their own Mosquitto, add a bridge for `sailcoach/race/cmd` (shore → boat) and `sailcoach/+/race/state` (boat → shore). On the LoRa link, the shore T3 board would forward the command into MQTT on the boat side.
 
 ## What each value means

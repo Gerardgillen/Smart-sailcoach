@@ -26,6 +26,7 @@ canonical flow currently references:
 
 - Local Mosquitto: `mosquitto:1883`
 - Azure MQTT host: `gerard-mqtt-11377.northeurope.azurecontainer.io:1883`
+  (config node `Azure broker`, see [Azure coach feed](#azure-coach-feed))
 - InfluxDB: `http://influxdb2:8086`
 - WebSocket path: `/ws/boat`
 
@@ -44,7 +45,7 @@ The flow listens to the ESP32 gateway's topics on the Pi's Mosquitto:
 | `raw/gps` | `Speed over ground cal`, `GPS to map` and `Store (InfluxDB)` |
 | `raw/vane` | `Store (InfluxDB)` and `Map sensor data` (wind for the boat screen; set the bow offset in `WIND_OFFSET`) |
 | `GPSSimData` | `GPS to map` and `Store (InfluxDB)` (simulator) |
-| `sailcoach/race/cmd` | `Race control` (race and session commands) |
+| `sailcoach/race/cmd` | `Race control` (race and session commands; also subscribed on the Azure broker) |
 
 `raw/accel` is not used yet.
 
@@ -136,8 +137,44 @@ Setup on each Pi (once):
    `influx/summary_10s.flux`, save.
 
 The old `Nical_01` measurement in `Smart_Boat_Bucket` is no longer written.
-`azure clean up` (was `influx clean up`) only feeds the Azure `Smart_Boat/Data`
-output now; that changes in phase 4.
+
+## Azure coach feed
+
+`Fleet feed (Azure)` sends a reduced copy of this boat's data to the Azure
+Mosquitto, for the coach's Node-RED. Every topic starts with
+`sailcoach/<DEVICE_ID>/`, so several boats can share the broker. The raw
+10 to 20 Hz topics never leave the boat. The old `Smart_Boat/Data` feed and
+its `azure clean up` node are gone.
+
+| Topic | Retained | Rate | Contents |
+| --- | --- | --- | --- |
+| `sailcoach/<DEVICE_ID>/live` | no | 1 s | `ts`, `device_id`, `boat_id`, `sailor`, `session_id` (while running), `session_state`, `lat`, `lon`, `sog_kn`, `cog_deg`, `sats`, `source` (`gps`/`sim`), `heading_deg`, `heel_deg`, `pitch_deg`, `boom_deg`, `vane_deg` (-180..180, mean of the last second) |
+| `sailcoach/<DEVICE_ID>/status` | yes | 10 s, and at once when a sensor comes or goes | `online`, `ts`, `gateway_online`, `hull_ok`, `boom_ok`, `vane_ok`, `gps_fix`, `gps_source`, `wifi_rssi_dbm`, `hull_hz`, `boom_hz`, `boom_battery_v`, `session_state` |
+| `sailcoach/<DEVICE_ID>/session` | yes | on change, re-sent every 60 s | same as on the Pi broker (see Sessions) |
+| `sailcoach/<DEVICE_ID>/race/state` | yes | on change, re-sent every 60 s | same as on the Pi broker |
+| `sailcoach/<DEVICE_ID>/event` | no | when it happens | `type` (`session_start`/`session_stop`), `by`, `ts`, `session_id`, `duration_s` |
+
+A sensor whose data is more than 3 s old is left out of `live` (never sent as
+0) and shows as `false` in `status`. `status` is the broker node's Last Will:
+if the Pi drops off the network, the broker sets it to `{"online":false}`
+within about 45 s.
+
+The coach's commands come in on `sailcoach/race/cmd` on Azure
+(`Coach commands (Azure)`) as well as on the Pi broker, with the same JSON as
+in Sessions.
+
+Setup on each Pi (once, after importing):
+
+1. Open the `Azure broker` config node, Security tab, and enter the broker's
+   username and password. They are not in the flow file, and importing the
+   flow can clear them.
+2. Make sure `DEVICE_ID` is set on the Node-RED container (see Sessions). The
+   broker node uses it for its client ID (`sailcoach-<DEVICE_ID>`) and its
+   Last Will topic, so two Pis never knock each other off the broker.
+
+To check it: open MQTT Explorer (or `mosquitto_sub -h <azure host> -u <user>
+-P <password> -t 'sailcoach/#' -v`) on the Azure broker. `sailcoach/unit01/live`
+should arrive every second.
 
 ## Calibration
 
