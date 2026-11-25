@@ -133,15 +133,23 @@ struct Peer {
   uint32_t accelLastPubMs = 0;
   int lastDisconnectReason = 0;
   uint32_t disconnects = 0;
+  // Optional battery characteristic (NiclaBoom only): uint16 millivolts
+  NimBLEUUID battUuid;
+  bool hasBatt = false;
+  uint16_t batteryMv = 0;
+  uint32_t batteryRxMs = 0;
 
-  Peer(const char *n, const char *s, const char *c)
-      : name(n), svcUuid(s), chrUuid(c) {}
+  Peer(const char *n, const char *s, const char *c, const char *b = nullptr)
+      : name(n), svcUuid(s), chrUuid(c) {
+    if (b) { battUuid = NimBLEUUID(b); hasBatt = true; }
+  }
 };
 
 Peer hull("hull", "e905de3e-0000-44de-92c4-bb6e0bbb0212",
             "917649a1-d98e-11e5-9eec-0222a5d5c51b");
 Peer boom("boom", "a7c1b3f0-1234-4abc-9def-1a2b3c4d5e6f",
-          "b8d2c4e1-5678-4bcd-aefc-6f7e8d9c0a1b");
+          "b8d2c4e1-5678-4bcd-aefc-6f7e8d9c0a1b",
+          "c9e3d5f2-9abc-4cde-8f01-2b3c4d5e6f70");   // battery (NiclaBoom fw with battery)
 Peer *peers[] = {&hull, &boom};
 
 WiFiClient wifiClient;
@@ -389,6 +397,29 @@ bool connectPeer(Peer &p) {
     return false;
   }
 
+  // Battery voltage: optional, so older NiclaBoom firmware still connects
+  if (p.hasBatt) {
+    NimBLERemoteCharacteristic *bat = svc->getCharacteristic(p.battUuid);
+    if (bat) {
+      auto onBatt = [pp](const uint8_t *d, size_t l) {
+        if (l < 2) return;
+        uint16_t mv;
+        memcpy(&mv, d, 2);
+        portENTER_CRITICAL(&pp->mux);
+        pp->batteryMv = mv;
+        pp->batteryRxMs = millis();
+        portEXIT_CRITICAL(&pp->mux);
+      };
+      NimBLEAttValue v = bat->readValue();
+      onBatt(v.data(), v.size());
+      if (bat->canNotify())
+        bat->subscribe(true, [onBatt](NimBLERemoteCharacteristic *, uint8_t *d,
+                                      size_t l, bool) { onBatt(d, l); });
+    } else {
+      Serial.printf("[%s] no battery characteristic (older firmware)\n", p.name);
+    }
+  }
+
   p.subscribed = true;
   p.connectedAtMs = millis();
   p.lastRxMs = millis();       // start the data watchdog now
@@ -599,7 +630,7 @@ void publishStatus() {
   float secs = (now - lastStatus) / 1000.0f;
   lastStatus = now;
 
-  char line[512];
+  char line[640];
   int n = snprintf(line, sizeof(line),
                    "{\"online\":true,\"fw\":\"%s\",\"mac\":\"%s\",\"uptime_ms\":%lu,"
                    "\"wifi_rssi_dbm\":%d",
@@ -609,7 +640,11 @@ void publishStatus() {
     bool c = isConnected(*p);
     uint32_t rxCount, badCount, drops, disconnects, lastRxMs;
     int lastReason;
+    uint16_t batteryMv;
+    uint32_t batteryRxMs;
     portENTER_CRITICAL(&p->mux);
+    batteryMv = p->batteryMv;
+    batteryRxMs = p->batteryRxMs;
     rxCount = p->rxCount;
     badCount = p->badCount;
     drops = p->drops;
@@ -622,12 +657,16 @@ void publishStatus() {
     n += snprintf(line + n, sizeof(line) - n,
                   ",\"%s\":{\"connected\":%s,\"rate_hz\":%.1f,\"age_ms\":%lu,"
                   "\"rssi_dbm\":%d,\"bad\":%lu,\"drops\":%lu,\"disconnects\":%lu,"
-                  "\"last_reason\":%d}",
+                  "\"last_reason\":%d",
                   p->name, c ? "true" : "false", rxCount / secs,
                   (unsigned long)(c ? now - lastRxMs : 0),
                   c ? p->client->getRssi() : 0,
                   (unsigned long)badCount, (unsigned long)drops,
                   (unsigned long)disconnects, lastReason);
+    // Battery: only while connected and heard in the last 2 minutes
+    if (c && batteryMv > 0 && now - batteryRxMs < 120000)
+      n += snprintf(line + n, sizeof(line) - n, ",\"battery_v\":%.2f", batteryMv / 1000.0f);
+    n += snprintf(line + n, sizeof(line) - n, "}");
     Serial.printf("[STATUS] %s conn=%d hz=%.1f bad=%lu drops=%lu disconnects=%lu\n",
                   p->name, c, rxCount / secs,
                   (unsigned long)badCount, (unsigned long)drops,
@@ -755,7 +794,7 @@ void setup() {
   startWifiAttempt();
 
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
-  mqtt.setBufferSize(512);
+  mqtt.setBufferSize(768);
   mqtt.setSocketTimeout(3);     // don't block BLE handling for 15 s
 
   NimBLEDevice::init("ESP32-Dual-Nicla-GW");

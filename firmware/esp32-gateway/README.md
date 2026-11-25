@@ -165,7 +165,12 @@ password values.
 The retained `gw/status` message includes `online`, `fw`, `mac`, `uptime_ms`,
 `wifi_rssi_dbm`, and `hull`/`boom` objects. Peer objects include `connected`,
 `rate_hz`, `age_ms`, `rssi_dbm`, `bad`, `drops`, `disconnects`, and
-`last_reason`. The gateway publishes status every two seconds and uses an MQTT
+`last_reason`. The `boom` object also has `battery_v` (volts, two decimals)
+when the NiclaBoom firmware sends its battery voltage and the gateway heard it
+in the last two minutes; otherwise the field is left out. The gateway reads the
+NiclaBoom battery characteristic (`c9e3d5f2-9abc-4cde-8f01-2b3c4d5e6f70`,
+uint16 millivolts) when it connects and then takes its notifications; older
+NiclaBoom firmware without it still connects. The gateway publishes status every two seconds and uses an MQTT
 Last Will message of `{"online":false}`.
 
 ### GPS

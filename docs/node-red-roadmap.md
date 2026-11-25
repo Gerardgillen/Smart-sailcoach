@@ -111,17 +111,25 @@ Proposed contract (to confirm with the teammate):
   picked, not typed.
 - Times are UTC `timestamptz` everywhere.
 
-## Phase 4: what the Azure coach Node-RED needs from each boat
+## Phase 4: the Azure coach side
 
-- Each Pi publishes to the cloud broker on `fleet/<device_id>/...`:
-  `live` (1 Hz reduced state with boat_id, sailor, lat/lon, sog, heading, heel,
-  boom, awa), `status` (retained, Last Will), `session` (retained), `event`.
-- Coach sends `fleet/all/cmd` (race start, wind direction, sailor list) and
-  `fleet/<device_id>/cmd` / `request`; the Pi answers on
-  `fleet/<device_id>/response/<req_id>`.
-- One broker login per unit, TLS on 8883, ACL so each unit only sees its own
-  `fleet/<device_id>/#`.
-- The coach map reuses the phase 1 widget, one marker per `device_id`.
+Planned in six phases in the "Azure coach Node-RED plan" doc (25 Nov 2026).
+Topics stay under `sailcoach/` (not the PDF's `fleet/`).
+
+- **Azure phase 1 (done in this PR): connect the Pi to Azure.** `Fleet feed
+  (Azure)` publishes `sailcoach/<DEVICE_ID>/live` (1 Hz), `status` (retained,
+  Last Will), `session`, `race/state` and `event` to the Azure broker, and the
+  Pi takes `sailcoach/race/cmd` from Azure. `Smart_Boat/Data` is gone. The
+  NiclaBoom now sends its battery voltage, which reaches the coach as
+  `boom_battery_v`. Details in `node-red/README.md` (Azure coach feed).
+- Azure phase 2: Node-RED on a small Azure VM with the live fleet page (map,
+  a card per boat, health), plus a fleet simulator for boats 2 to 4.
+- Azure phase 3: start / stop and a 10 s countdown start from the coach.
+- Azure phase 4: the coach asks a boat for its session list and summaries
+  (`sailcoach/<DEVICE_ID>/request` and `.../response/<req_id>`).
+- Azure phase 5: the coach enters the sailor list; sailors pick their name on
+  the boat screen; each Pi stores it in its Postgres.
+- Azure phase 6: one broker login per unit, access rules, TLS on 8883.
 
 ## Decisions (Gerard, 24 Nov 2026)
 

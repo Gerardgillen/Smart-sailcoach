@@ -93,6 +93,19 @@ decode the four floats and sequence number as little-endian values.
 The characteristic uses a fixed 20-byte value so the complete packet fits
 within the default BLE MTU payload.
 
+### Battery characteristic
+
+| Item | Value |
+| --- | --- |
+| Characteristic UUID | `c9e3d5f2-9abc-4cde-8f01-2b3c4d5e6f70` (same service) |
+| Properties | Read, Notify |
+| Payload | 2 bytes, uint16 little-endian, battery voltage in millivolts (0 = no reading) |
+| Update rate | every 30 s, and once at start-up |
+
+The voltage comes from `nicla::getBatteryVoltage()`. The ESP32 gateway adds it
+to `gw/status` as `boom.battery_v`, and the Pi sends it to the coach as
+`boom_battery_v`. The serial status line shows it as `battery_mv`.
+
 ## Serial diagnostics
 
 Open the serial monitor at 115200 baud. A normal startup includes:

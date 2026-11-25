@@ -13,6 +13,10 @@
 //    [10..17]GRV quaternion  w,x,y,z  as int16, value × 16384
 //    [18..19]seq (uint16)
 //
+//  Battery (second characteristic, BATT_UUID, read + notify):
+//    2 bytes, uint16 little-endian, battery voltage in millivolts.
+//    Updated every 30 s. The packet above is full, so it lives here.
+//
 //  Board: Arduino Nicla Sense ME   Libraries: Arduino_BHY2, ArduinoBLE
 // ─────────────────────────────────────────────────────────────────
 #include <Arduino.h>
@@ -24,19 +28,23 @@
 const char *DEVICE_NAME  = "NiclaBoom";
 const char *SERVICE_UUID = "a7c1b3f0-1234-4abc-9def-1a2b3c4d5e6f";
 const char *CHAR_UUID    = "b8d2c4e1-5678-4bcd-aefc-6f7e8d9c0a1b";
+const char *BATT_UUID    = "c9e3d5f2-9abc-4cde-8f01-2b3c4d5e6f70";
 
 const uint8_t  PACKET_VERSION   = 2;
 const uint32_t SEND_INTERVAL_MS = 50;    // 20 Hz → less lag between the two boards
 const uint32_t STATUS_PRINT_MS  = 1000;
+const uint32_t BATTERY_MS       = 30000; // battery voltage every 30 s
 
 BLEService service(SERVICE_UUID);
 BLECharacteristic quatChar(CHAR_UUID, BLERead | BLENotify, 20, true);
+BLECharacteristic battChar(BATT_UUID, BLERead | BLENotify, 2, true);
 
 SensorQuaternion rotation(SENSOR_ID_RV);       // with compass
 SensorQuaternion gameRotation(SENSOR_ID_GAMERV); // gyro + accel only
 
 uint16_t seq = 0;
-uint32_t lastSent = 0, lastStatus = 0, sentSinceStatus = 0;
+uint32_t lastSent = 0, lastStatus = 0, sentSinceStatus = 0, lastBattery = 0;
+uint16_t batteryMv = 0;
 bool rvStarted = false, grvStarted = false;
 bool rvAvailable = false, grvAvailable = false;
 float rvQ[4]  = {1, 0, 0, 0};
@@ -79,6 +87,15 @@ void packQuat(uint8_t *dst, const float q[4]) {
   }
 }
 
+// Battery voltage from the Nicla's PMIC, in millivolts (0 = no reading)
+void updateBattery() {
+  float v = nicla::getBatteryVoltage();
+  batteryMv = (v > 0.5f && v < 6.0f) ? (uint16_t)lroundf(v * 1000.0f) : 0;
+  uint8_t b[2];
+  memcpy(b, &batteryMv, 2);
+  battChar.writeValue(b, sizeof(b));
+}
+
 void setup() {
   Serial.begin(115200);
   uint32_t t0 = millis();
@@ -104,12 +121,14 @@ void setup() {
   BLE.setDeviceName(DEVICE_NAME);
   BLE.setAdvertisedService(service);
   service.addCharacteristic(quatChar);
+  service.addCharacteristic(battChar);
   BLE.addService(service);
   BLE.setEventHandler(BLEConnected, onConnected);
   BLE.setEventHandler(BLEDisconnected, onDisconnected);
 
   uint8_t zero[20] = {0};
   quatChar.writeValue(zero, sizeof(zero));
+  updateBattery();
   BLE.advertise();
   ledAdvertising();
 
@@ -159,6 +178,11 @@ void loop() {
     }
   }
 
+  if (now - lastBattery >= BATTERY_MS) {
+    lastBattery = now;
+    updateBattery();
+  }
+
   if (now - lastStatus >= STATUS_PRINT_MS) {
     lastStatus = now;
     Serial.print("[STATUS] connected=");  Serial.print(BLE.connected());
@@ -173,7 +197,8 @@ void loop() {
     Serial.print(" grvq=");               Serial.print(grvQ[0], 3); Serial.print(",");
     Serial.print(grvQ[1], 3); Serial.print(","); Serial.print(grvQ[2], 3); Serial.print(",");
     Serial.print(grvQ[3], 3);
-    Serial.print(" compass_acc=");        Serial.println(rvAccuracy);
+    Serial.print(" compass_acc=");        Serial.print(rvAccuracy);
+    Serial.print(" battery_mv=");         Serial.println(batteryMv);
     sentSinceStatus = 0;
   }
 }
