@@ -39,7 +39,25 @@ Pi (unit01..04) ──MQTT──► Azure Mosquitto (container) ◄──MQTT─
 - **Link pill**: **Live** (data under 3 s old), **Late** (3 to 10 s), **Lost**
   (over 10 s), **Offline** (the Pi's Last Will fired, or nothing yet). A Lost
   or Offline card fades and shows its last values.
-- **Recent events**: session starts and stops from every boat.
+- **Recent events**: session starts and stops, countdowns, and every button
+  the coach pressed.
+- **Start and stop** (phase 3):
+  - The **All boats** bar at the top: pick **Start now** or a countdown
+    (10 s, 30 s, 1 min, 3 min, 5 min), then **Start all** or **Stop all**.
+    Both ask you to confirm.
+  - Each card has its own **Start** (with the chosen countdown), **Stop**
+    (asks to confirm), or **Cancel** during a countdown.
+  - During a countdown the card shows **Gun in 0:07** in amber. At the gun
+    each boat starts its race timer and a new session, timed from the gun.
+  - The coach sends the gun time with the command, so every boat starts
+    together (the Pis keep their clocks right over the internet). A Pi whose
+    clock is far out counts the seconds from when it got the command instead.
+  - Under the session line the card shows "Sent start, waiting for the
+    boat…" until the boat answers, and **No reply from the boat** in red if
+    it has not answered after 10 s.
+  - Commands are not retained: a boat that is offline when you press a
+    button never gets it, and its buttons are greyed out.
+  - Stop is the same as the boat's own HOLD STOP: it ends the session.
 
 A boat appears on its first message, so nothing is set up per boat. Data age
 is measured from when the VM received the message, so a Pi with a wrong clock
@@ -135,7 +153,11 @@ Expected:
 - Unplug the real Pi's network: its card goes Late, then Lost, and within
   about 45 s Offline, while the others stay Live.
 - Ctrl+C on the simulator: its three boats go Offline at once.
+- The fake boats obey the start and stop buttons like a real Pi. Press
+  **Stop all**, then **Start all** with a 10 s countdown: every card shows
+  **Gun in**, then they all go to Session running at the same moment, with
+  the real Pi.
 
 To remove a fake boat that stays on the page, clear its retained topics:
 `mosquitto_pub -h <broker> -u <user> -P <password> -t sailcoach/unit02/status -r -n`
-(and the same for `session`), then restart the coach Node-RED (`sudo systemctl restart coach-nodered`).
+(and the same for `session` and `race/state`), then restart the coach Node-RED (`sudo systemctl restart coach-nodered`).

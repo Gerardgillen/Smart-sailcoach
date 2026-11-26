@@ -82,6 +82,14 @@ InfluxDB while a session is running.
   `boat` can be `all` or one kit's `DEVICE_ID`. An optional `coach_session`
   (for example `"training_20261124"`) is stored with the session so one coach
   session can link several boats. `start` / `stop` work too.
+- **Countdown start:** `{"cmd":"countdown","seconds":10,"start_at":<epoch ms>,"boat":"all"}`.
+  The race state goes to `countdown`, and at the gun the race and a new
+  session start as with START, with `started_at` set to the gun time. The gun
+  is checked by `Race control` on the 1 s `fleet tick`. `start_at` is the
+  coach's gun time, so all boats start together; it is used only if it is no
+  more than `seconds` + 5 s ahead of this Pi's clock, otherwise the Pi counts
+  `seconds` from now (up to 600). STOP during a countdown cancels it and no
+  session starts. The coach's Fleet page sends these (see `azure/README.md`).
 - Pressing START while a session is running is ignored, so the screen and the
   coach can't start two at once.
 - The session ID is made on the Pi: `<DEVICE_ID>_<YYYYMMDD>_<HHMMSS>` in UTC,
@@ -93,7 +101,8 @@ InfluxDB while a session is running.
   so it survives a deploy, and a Node-RED restart when `contextStorage` is set
   to `localfilesystem` in `settings.js`.
 - `Race control` output 3 sends a `session_start` / `session_stop` event for
-  the InfluxDB Store node.
+  the InfluxDB Store node (and `countdown` / `countdown_cancel`, which carry no
+  session, so they are not written to InfluxDB but do reach the coach).
 
 Set the kit ID once per Pi with the `DEVICE_ID` environment variable on the
 Node-RED container (for example `DEVICE_ID=unit01` in
@@ -152,7 +161,7 @@ its `azure clean up` node are gone.
 | `sailcoach/<DEVICE_ID>/status` | yes | 10 s, and at once when a sensor comes or goes | `online`, `ts`, `gateway_online`, `hull_ok`, `boom_ok`, `vane_ok`, `gps_fix`, `gps_source`, `wifi_rssi_dbm`, `hull_hz`, `boom_hz`, `boom_battery_v`, `session_state` |
 | `sailcoach/<DEVICE_ID>/session` | yes | on change, re-sent every 60 s | same as on the Pi broker (see Sessions) |
 | `sailcoach/<DEVICE_ID>/race/state` | yes | on change, re-sent every 60 s | same as on the Pi broker |
-| `sailcoach/<DEVICE_ID>/event` | no | when it happens | `type` (`session_start`/`session_stop`), `by`, `ts`, `session_id`, `duration_s` |
+| `sailcoach/<DEVICE_ID>/event` | no | when it happens | `type` (`session_start`/`session_stop`/`countdown`/`countdown_cancel`), `by`, `ts`, `session_id`, `duration_s`, `seconds` (countdown) |
 
 A sensor whose data is more than 3 s old is left out of `live` (never sent as
 0) and shows as `false` in `status`. `status` is the broker node's Last Will:

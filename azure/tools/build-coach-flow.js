@@ -17,6 +17,7 @@ const BROKER = "c0ac4f1ee7000002";
 const STATE = "c0ac4f1ee7000003";
 const PAGE_TPL = "c0ac4f1ee7000004";
 const TICK = "c0ac4f1ee7000005";
+const CMD_OUT = "c0ac4f1ee7000006";
 const UI_BASE = "c0ac4f1ee7000010";
 const UI_PAGE = "c0ac4f1ee7000011";
 const UI_GROUP = "c0ac4f1ee7000012";
@@ -39,11 +40,15 @@ const flow = [
     mqttIn("c0ac4f1ee7000031", "sailcoach/+/status", "sailcoach/+/status", 1, 140),
     mqttIn("c0ac4f1ee7000032", "sailcoach/+/session", "sailcoach/+/session", 1, 180),
     mqttIn("c0ac4f1ee7000033", "sailcoach/+/event", "sailcoach/+/event", 1, 220),
+    mqttIn("c0ac4f1ee7000034", "sailcoach/+/race/state", "sailcoach/+/race/state", 1, 260),
     { id: TICK, type: "inject", z: TAB, name: "fleet tick 1 s", props: [{ p: "topic", vt: "str" }],
-      repeat: "1", crontab: "", once: true, onceDelay: "1", topic: "fleet/tick", x: 170, y: 270, wires: [[STATE]] },
+      repeat: "1", crontab: "", once: true, onceDelay: "1", topic: "fleet/tick", x: 170, y: 310, wires: [[STATE]] },
 
     { id: STATE, type: "function", z: TAB, name: "Fleet state", func: src("fleet-state.js"),
-      outputs: 1, timeout: 0, noerr: 0, initialize: "", finalize: "", libs: [], x: 470, y: 180, wires: [[PAGE_TPL]] },
+      outputs: 2, timeout: 0, noerr: 0, initialize: "", finalize: "", libs: [], x: 470, y: 180,
+      outputLabels: ["to the page", "start / stop to the boats"], wires: [[PAGE_TPL], [CMD_OUT]] },
+    { id: CMD_OUT, type: "mqtt out", z: TAB, name: "sailcoach/race/cmd", topic: "", qos: "1", retain: "false",
+      respTopic: "", contentType: "", userProps: "", correl: "", expiry: "", broker: BROKER, x: 720, y: 260, wires: [] },
 
     { id: PAGE_TPL, type: "ui-template", z: TAB, group: UI_GROUP, page: "", ui: "", name: "Fleet page",
       order: 1, width: 0, height: 0, head: "", format: src("fleet-page.vue"), storeOutMessages: false,
