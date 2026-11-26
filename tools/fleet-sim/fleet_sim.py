@@ -8,7 +8,9 @@ Each fake boat publishes the same topics a real Pi sends to the Azure broker:
   sailcoach/<unit>/event    session_start / session_stop / countdown / countdown_cancel
 
 The fake boats also obey the coach's start / stop / countdown buttons on
-sailcoach/race/cmd, the same way a real Pi's "Race control" does.
+sailcoach/race/cmd, the same way a real Pi's "Race control" does, and answer
+the coach's Sessions page (sailcoach/<unit>/request) with made-up past
+sessions, the way a real Pi answers from its InfluxDB.
 
 The boats sail laps of an oval around CENTER_LAT / CENTER_LON, each at its
 own speed and starting point, so they spread out on the map.
@@ -71,6 +73,12 @@ class FakeBoat:
         self.started = time.time() - random.randint(60, 900)
         self.session_id = f"{unit}_{datetime.now(timezone.utc):%Y%m%d}_sim"
         self.race_state = "racing"      # idle / countdown / racing / finished
+        # three made-up finished sessions on earlier days, newest first
+        self.history = []
+        for d in (1, 2, 4):
+            start = time.time() - d * 86400 - random.randint(0, 3600)
+            self.history.append(self.summary(f"{unit}_{datetime.fromtimestamp(start, timezone.utc):%Y%m%d_%H%M%S}",
+                                             start, random.randint(1500, 4500)))
         self.gun_at = None
         self.ended = None
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"fleet-sim-{unit}")
@@ -80,7 +88,8 @@ class FakeBoat:
                              json.dumps({"online": False, "device_id": unit}), qos=1, retain=True)
 
     def connect(self) -> None:
-        self.client.on_connect = lambda c, *_: c.subscribe("sailcoach/race/cmd", qos=1)
+        self.client.on_connect = lambda c, *_: c.subscribe([("sailcoach/race/cmd", 1),
+                                                            (f"sailcoach/{self.unit}/request", 1)])
         self.client.on_message = self.on_command
         self.client.connect(HOST, PORT, keepalive=30)
         self.client.loop_start()
@@ -108,10 +117,49 @@ class FakeBoat:
         self.publish_state(by, event)
         self.event("session_start", by=by)
 
+    def summary(self, session_id: str, start: float, dur: float) -> dict:
+        avg = self.speed_kn + random.uniform(-0.5, 0.5)
+        return {"session_id": session_id, "started_at": int(start * 1000), "ended_at": int((start + dur) * 1000),
+                "duration_s": int(dur), "distance_nm": round(avg * dur / 3600, 3), "avg_speed_kn": round(avg, 2),
+                "max_speed_kn": round(avg + random.uniform(1.5, 3), 2), "avg_heel_deg": round(random.uniform(8, 15), 1),
+                "max_heel_deg": round(random.uniform(22, 35), 1), "boat_id": self.unit, "sailor": self.sailor,
+                "coach_session": None}
+
+    def answer(self, req: dict) -> None:
+        rid = str(req.get("req_id", ""))[:40]
+        out = {"req_id": rid, "ok": True, "type": req.get("type"), "device_id": self.unit, "t": int(time.time() * 1000)}
+        if req.get("type") == "sessions":
+            out["sessions"] = self.history
+            if self.running():
+                out["running"] = {"session_id": self.session_id, "started_at": int(self.started * 1000)}
+        elif req.get("type") == "session":
+            s = next((h for h in self.history if h["session_id"] == req.get("session_id")), None)
+            if not s:
+                out.update(ok=False, error="no such session")
+            else:
+                out["session_id"] = s["session_id"]
+                out["fields"] = ["t", "speed_kn", "max_speed_kn", "heel_deg", "pitch_deg", "boom_deg", "heading_deg"]
+                pts, t, spd = [], s["started_at"], s["avg_speed_kn"]
+                while t < s["ended_at"]:
+                    k = (t - s["started_at"]) / 60000
+                    v = max(0, spd + 1.2 * math.sin(k / 3) + random.uniform(-0.4, 0.4))
+                    heel = 12 * math.copysign(1, math.sin(k / 7)) + random.uniform(-4, 4)
+                    pts.append([t, round(v, 1), round(v + random.uniform(0.3, 1.2), 1), round(heel, 1),
+                                round(random.uniform(-2, 2), 1), round(-heel * 3, 1), round((k * 20) % 360, 1)])
+                    t += 10000
+                out["points"] = pts
+        else:
+            out.update(ok=False, error="unknown request type")
+        self.client.publish(f"sailcoach/{self.unit}/response/{rid}", json.dumps(out), qos=1)
+        print(f"  {self.unit}: answered {req.get('type')} request {rid}")
+
     def on_command(self, _client, _userdata, message) -> None:
         try:
             c = json.loads(message.payload)
         except ValueError:
+            return
+        if message.topic.endswith("/request"):
+            self.answer(c)
             return
         if c.get("boat") not in ("all", self.unit):
             return
@@ -132,6 +180,7 @@ class FakeBoat:
             self.event("countdown_cancel", by=by)
         elif cmd == "stop" and self.running():
             self.race_state, self.ended = "finished", now
+            self.history.insert(0, self.summary(self.session_id, self.started, now - self.started))
             self.publish_state(by, "stop")
             self.event("session_stop", by=by, duration_s=round(now - self.started))
         print(f"  {self.unit}: {cmd} from {by} -> {self.race_state}")

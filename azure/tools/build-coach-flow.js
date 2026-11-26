@@ -18,14 +18,18 @@ const STATE = "c0ac4f1ee7000003";
 const PAGE_TPL = "c0ac4f1ee7000004";
 const TICK = "c0ac4f1ee7000005";
 const CMD_OUT = "c0ac4f1ee7000006";
+const SESS = "c0ac4f1ee7000007";
+const SESS_TPL = "c0ac4f1ee7000008";
+const UI_PAGE2 = "c0ac4f1ee7000014";
+const UI_GROUP2 = "c0ac4f1ee7000015";
 const UI_BASE = "c0ac4f1ee7000010";
 const UI_PAGE = "c0ac4f1ee7000011";
 const UI_GROUP = "c0ac4f1ee7000012";
 const UI_THEME = "c0ac4f1ee7000013";
 
-function mqttIn(id, name, topic, qos, y) {
+function mqttIn(id, name, topic, qos, y, to) {
     return { id, type: "mqtt in", z: TAB, name, topic, qos: String(qos), datatype: "json",
-             broker: BROKER, nl: false, rap: true, rh: 0, inputs: 0, x: 180, y, wires: [[STATE]] };
+             broker: BROKER, nl: false, rap: true, rh: 0, inputs: 0, x: 180, y, wires: [[to || STATE]] };
 }
 
 const flow = [
@@ -41,14 +45,25 @@ const flow = [
     mqttIn("c0ac4f1ee7000032", "sailcoach/+/session", "sailcoach/+/session", 1, 180),
     mqttIn("c0ac4f1ee7000033", "sailcoach/+/event", "sailcoach/+/event", 1, 220),
     mqttIn("c0ac4f1ee7000034", "sailcoach/+/race/state", "sailcoach/+/race/state", 1, 260),
+    mqttIn("c0ac4f1ee7000036", "sailcoach/wind", "sailcoach/wind", 1, 360),
     { id: TICK, type: "inject", z: TAB, name: "fleet tick 1 s", props: [{ p: "topic", vt: "str" }],
-      repeat: "1", crontab: "", once: true, onceDelay: "1", topic: "fleet/tick", x: 170, y: 310, wires: [[STATE]] },
+      repeat: "1", crontab: "", once: true, onceDelay: "1", topic: "fleet/tick", x: 170, y: 310, wires: [[STATE, SESS]] },
 
     { id: STATE, type: "function", z: TAB, name: "Fleet state", func: src("fleet-state.js"),
       outputs: 2, timeout: 0, noerr: 0, initialize: "", finalize: "", libs: [], x: 470, y: 180,
-      outputLabels: ["to the page", "start / stop to the boats"], wires: [[PAGE_TPL], [CMD_OUT]] },
-    { id: CMD_OUT, type: "mqtt out", z: TAB, name: "sailcoach/race/cmd", topic: "", qos: "1", retain: "false",
-      respTopic: "", contentType: "", userProps: "", correl: "", expiry: "", broker: BROKER, x: 720, y: 260, wires: [] },
+      outputLabels: ["to the page", "start / stop to the boats"], wires: [[PAGE_TPL, SESS], [CMD_OUT]] },
+    { id: CMD_OUT, type: "mqtt out", z: TAB, name: "To boats (race/cmd, <unit>/request, wind)", topic: "", qos: "1", retain: "",
+      respTopic: "", contentType: "", userProps: "", correl: "", expiry: "", broker: BROKER, x: 990, y: 300, wires: [] },
+
+    // Sessions page (Azure phase 4): ask a boat for its past sessions
+    mqttIn("c0ac4f1ee7000035", "sailcoach/+/response/+", "sailcoach/+/response/+", 1, 420, SESS),
+    { id: SESS, type: "function", z: TAB, name: "Sessions", func: src("sessions.js"),
+      outputs: 2, timeout: 0, noerr: 0, initialize: "", finalize: "", libs: [], x: 470, y: 420,
+      outputLabels: ["to the Sessions page", "requests to the boats"], wires: [[SESS_TPL], [CMD_OUT]] },
+    { id: SESS_TPL, type: "ui-template", z: TAB, group: UI_GROUP2, page: "", ui: "", name: "Sessions page",
+      order: 1, width: 0, height: 0, head: "", format: src("sessions-page.vue"), storeOutMessages: false,
+      passthru: false, resendOnRefresh: false, templateScope: "local", className: "",
+      x: 700, y: 420, wires: [[SESS]] },
 
     { id: PAGE_TPL, type: "ui-template", z: TAB, group: UI_GROUP, page: "", ui: "", name: "Fleet page",
       order: 1, width: 0, height: 0, head: "", format: src("fleet-page.vue"), storeOutMessages: false,
@@ -78,6 +93,13 @@ const flow = [
                     { name: "Small Desktop", px: "768", cols: "9" }, { name: "Desktop", px: "1024", cols: "12" }],
       order: 1, className: "", visible: "true", disabled: "false" },
     { id: UI_GROUP, type: "ui-group", name: "Fleet", page: UI_PAGE, width: "12", height: "1", order: 1,
+      showTitle: false, className: "", visible: "true", disabled: "false", groupType: "default" },
+    { id: UI_PAGE2, type: "ui-page", name: "Sessions", ui: UI_BASE, path: "/sessions", icon: "history",
+      layout: "grid", theme: UI_THEME,
+      breakpoints: [{ name: "Default", px: "0", cols: "3" }, { name: "Tablet", px: "576", cols: "6" },
+                    { name: "Small Desktop", px: "768", cols: "9" }, { name: "Desktop", px: "1024", cols: "12" }],
+      order: 2, className: "", visible: "true", disabled: "false" },
+    { id: UI_GROUP2, type: "ui-group", name: "Sessions", page: UI_PAGE2, width: "12", height: "1", order: 1,
       showTitle: false, className: "", visible: "true", disabled: "false", groupType: "default" },
 
     { id: "c0ac4f1ee7000040", type: "global-config", env: [],

@@ -45,8 +45,10 @@ The flow listens to the ESP32 gateway's topics on the Pi's Mosquitto:
 | `raw/gps` | `Speed over ground cal`, `GPS to map` and `Store (InfluxDB)` |
 | `raw/vane` | `Store (InfluxDB)`, `Fleet feed (Azure)` and `Map sensor data` (wind for the boat screen). All use `angle_deg`, which has the north calibration applied by the gateway |
 | `gw/ack` | `Gateway reply to screen` (the gateway's answer to **Set North**, shown on the display) |
-| `GPSSimData` | `GPS to map` and `Store (InfluxDB)` (simulator) |
+| `GPSSimData` | `GPS to map`, `Store (InfluxDB)`, `Fleet feed (Azure)` and `Map sensor data` (simulator; each ignores it while the real GPS has had a fix in the last 10 s) |
 | `sailcoach/race/cmd` | `Race control` (race and session commands; also subscribed on the Azure broker) |
+| `sailcoach/wind` (Azure, retained) | `Map sensor data`: the wind direction the coach typed in, used by the boat screen while the vane sends nothing |
+| `sailcoach/+/request` (Azure) | `Session request`: the coach asking for this boat's sessions (see Azure coach feed) |
 
 `raw/accel` is not used yet.
 
@@ -58,6 +60,21 @@ forwards it to the gateway on `gw/cmd`. The gateway saves its current vane
 reading as 0° in flash and replies on `gw/ack`, which `Gateway reply to screen`
 passes back to the display. Leave `WIND_OFFSET` in `Map sensor data` at 0; see
 the gateway README for the details.
+
+## Boat screen: simulator GPS and typed-in wind
+
+For a demo without a working GPS or wind vane, `Map sensor data` fills in:
+
+- **Speed from the GPS simulator** (`GPSSimData`, `tools/gps-sim`) when the
+  real GPS has had no fix for 10 s. The screen's GPS pill then reads
+  **GPS SIM** with an amber dot. As soon as the real GPS has a fix again, its
+  speed is used and the pill goes back to **GPS**.
+- **The wind direction the coach typed in** on the Fleet page (`Wind from`,
+  sent retained on `sailcoach/wind` on Azure as `{"dir_deg":225}`, degrees the
+  wind comes FROM) when the vane has sent nothing for 5 s. The pill reads
+  **WIND SET** with an amber dot, and the wind angle on the screen is worked
+  out from it and the boat's compass heading. A working vane always wins.
+  **Clear** on the Fleet page removes it.
 
 ## GPS map
 
@@ -190,6 +207,26 @@ Setup on each Pi (once, after importing):
 2. Make sure `DEVICE_ID` is set on the Node-RED container (see Sessions). The
    broker node uses it for its client ID (`sailcoach-<DEVICE_ID>`) and its
    Last Will topic, so two Pis never knock each other off the broker.
+
+### Session requests from the coach (Azure phase 4)
+
+The coach's **Sessions** page asks one boat for its past sessions; the data
+stays on the Pi until asked. `Coach requests (Azure)` takes
+`sailcoach/<DEVICE_ID>/request`, `Session request` turns it into a Flux query
+on `dinghy_summary`, `Read summaries` (an `influxdb in` node on
+`Smart_Boat_Influx`) runs it, and `Session response` answers on
+`sailcoach/<DEVICE_ID>/response/<req_id>` (not retained).
+
+| Request | Answer |
+| --- | --- |
+| `{"req_id":"k3x9","type":"sessions","days":365}` | `sessions`: up to 100 finished sessions from `session_summary`, newest first (`session_id`, `started_at`, `ended_at`, `duration_s`, `distance_nm`, avg/max speed, avg/max heel, `boat_id`, `sailor`), plus `running` if a session is on now |
+| `{"req_id":"k3x9","type":"session","session_id":"...","from":<ms>,"to":<ms>}` | `fields` and `points`: that session's `summary_10s` rows (speed, top speed, heel, pitch, boom, heading every 10 s), up to 2000 |
+
+A failed query answers `{"ok":false,"error":"InfluxDB: ..."}`, which the coach
+page shows. **The InfluxDB token in `Smart_Boat_Influx` needs read access to
+`dinghy_summary`**, not only write: in InfluxDB, Load Data > API Tokens, edit
+the `nodered-dinghy` token (or make a new one with read and write on both
+buckets, and paste it into the config node).
 
 To check it: open MQTT Explorer (or `mosquitto_sub -h <azure host> -u <user>
 -P <password> -t 'sailcoach/#' -v`) on the Azure broker. `sailcoach/unit01/live`

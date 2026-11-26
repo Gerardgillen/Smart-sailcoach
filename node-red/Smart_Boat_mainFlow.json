@@ -71,7 +71,8 @@
             [
                 "a3c1e7d2b9f04e61",
                 "5d1e0c7a3b9f4a21",
-                "f1ee7fd0a2b3c4d5"
+                "f1ee7fd0a2b3c4d5",
+                "1ae39a943566811f"
             ]
         ]
     },
@@ -264,7 +265,7 @@
         "type": "function",
         "z": "4808780c7bdb5d4f",
         "name": "Map sensor data",
-        "func": "// ================================================================\n// MAP SENSOR DATA  - edit the settings below to match your ESP32\n// ================================================================\n// Accepts either:\n//  a) one JSON message with several values, e.g.\n//     {\"heading\":245,\"roll\":12,\"sog\":4.8,\"wind\":-40,\"fix\":true}\n//     (nested objects such as {\"gps\":{\"sog\":4.8}} also work)\n//  b) one number per topic, e.g. sailcoach/boat1/heading -> 245\n//     (the last part of the topic is used as the name)\n\n// Names your ESP32 might use for each value (first match wins)\nconst NAMES = {\n    heading: [\"heading\", \"hdg\", \"yaw\", \"bowHeading\"],\n    heel:    [\"heel\", \"roll\"],\n    sog:     [\"sog\", \"speed\", \"speedKn\", \"knots\", \"speed_kn\"],\n    wind:    [\"wind\", \"windDir\", \"windAngle\", \"awa\", \"vane\", \"wind_dir\", \"sensor_deg\"],\n    fix:     [\"fix\", \"gpsFix\", \"gps_fix\", \"valid\"]\n};\n\nconst SPEED_UNIT = \"kn\";        // what your ESP32 sends: \"kn\", \"ms\" (m/s) or \"kmh\"\nconst WIND_MODE  = \"relative\";  // \"relative\" = vane angle from the bow (0 = wind on the nose)\n                                // \"compass\"  = wind direction already in degrees from north\nconst WIND_OFFSET = 0;          // extra vane offset; leave at 0 and use \"Set North (0°)\" on the screen instead\nconst HEEL_SIGN  = 1;           // set to -1 if the screen shows PORT when heeling to starboard\n\n// ----------------------------------------------------------------\nfunction flatten(obj, out) {\n    out = out || {};\n    for (const k in obj) {\n        const v = obj[k];\n        if (v !== null && typeof v === \"object\" && !Array.isArray(v)) flatten(v, out);\n        else out[k] = v;\n    }\n    return out;\n}\nfunction pick(data, names) {\n    for (const n of names) {\n        if (data[n] !== undefined && data[n] !== null && data[n] !== \"\") return data[n];\n    }\n    return undefined;\n}\n\n// raw/vane {valid, raw, sensor_deg, north_raw, angle_deg}: only the wind angle,\n// and only when valid. (Its \"valid\" flag is about the magnet, not the GPS fix.)\n// angle_deg already has the north (0°) calibration from the screen's\n// \"Set North\" button applied by the ESP32; sensor_deg is the uncalibrated angle.\nif (msg.topic === \"raw/vane\") {\n    const v = msg.payload || {};\n    const deg = Number(v.angle_deg !== undefined ? v.angle_deg : v.sensor_deg);\n    if (v.valid === false || !isFinite(deg)) return null;\n    const b = flow.get(\"boat\") || {};\n    b.windRaw = deg + WIND_OFFSET;\n    b.windTs = Date.now();\n    b.windMode = WIND_MODE;\n    flow.set(\"boat\", b);\n    return null;\n}\n\nlet data = {};\nif (msg.payload !== null && typeof msg.payload === \"object\") {\n    data = flatten(msg.payload);\n} else {\n    const key = String(msg.topic || \"\").split(\"/\").pop();\n    data[key] = msg.payload;\n}\n\nconst boat = flow.get(\"boat\") || {};\nconst now = Date.now();\n\nconst heading = Number(pick(data, NAMES.heading));\nif (isFinite(heading)) { boat.heading = ((heading % 360) + 360) % 360; boat.headingTs = now; }\n\nconst heel = Number(pick(data, NAMES.heel));\nif (isFinite(heel)) { boat.heel = heel * HEEL_SIGN; boat.heelTs = now; }\n\nlet sog = Number(pick(data, NAMES.sog));\nif (isFinite(sog)) {\n    if (SPEED_UNIT === \"ms\") sog = sog * 1.943844;\n    if (SPEED_UNIT === \"kmh\") sog = sog * 0.539957;\n    boat.sog = Math.max(0, sog); boat.speedTs = now;\n}\n\nconst wind = Number(pick(data, NAMES.wind));\nif (isFinite(wind)) { boat.windRaw = wind + WIND_OFFSET; boat.windTs = now; }\nboat.windMode = WIND_MODE;\n\nconst fix = pick(data, NAMES.fix);\nif (fix !== undefined) boat.gpsFix = (fix === true || fix === 1 || fix === \"1\" || fix === \"true\");\nelse if (isFinite(sog)) boat.gpsFix = true;\n\nflow.set(\"boat\", boat);\nreturn null;\n",
+        "func": "// ================================================================\n// MAP SENSOR DATA  - edit the settings below to match your ESP32\n// ================================================================\n// Accepts either:\n//  a) one JSON message with several values, e.g.\n//     {\"heading\":245,\"roll\":12,\"sog\":4.8,\"wind\":-40,\"fix\":true}\n//     (nested objects such as {\"gps\":{\"sog\":4.8}} also work)\n//  b) one number per topic, e.g. sailcoach/boat1/heading -> 245\n//     (the last part of the topic is used as the name)\n\n// Names your ESP32 might use for each value (first match wins)\nconst NAMES = {\n    heading: [\"heading\", \"hdg\", \"yaw\", \"bowHeading\"],\n    heel:    [\"heel\", \"roll\"],\n    sog:     [\"sog\", \"speed\", \"speedKn\", \"knots\", \"speed_kn\"],\n    wind:    [\"wind\", \"windDir\", \"windAngle\", \"awa\", \"vane\", \"wind_dir\", \"sensor_deg\"],\n    fix:     [\"fix\", \"gpsFix\", \"gps_fix\", \"valid\"]\n};\n\nconst SPEED_UNIT = \"kn\";        // what your ESP32 sends: \"kn\", \"ms\" (m/s) or \"kmh\"\nconst WIND_MODE  = \"relative\";  // \"relative\" = vane angle from the bow (0 = wind on the nose)\n                                // \"compass\"  = wind direction already in degrees from north\nconst WIND_OFFSET = 0;          // extra vane offset; leave at 0 and use \"Set North (0°)\" on the screen instead\nconst HEEL_SIGN  = 1;           // set to -1 if the screen shows PORT when heeling to starboard\nconst VANE_STALE_MS = 5000;     // vane quiet this long -> use the coach's typed-in wind, if any\nconst REAL_GPS_WINS_MS = 10000; // the simulator is used only when the real GPS has had no fix this long\n\n// ----------------------------------------------------------------\n// Wind used by the screen: the vane while it is working, otherwise the\n// wind direction the coach typed in (sailcoach/wind, compass degrees FROM).\nfunction pickWind(b, now) {\n    if (typeof b.vaneRaw === \"number\" && now - (b.vaneTs || 0) < VANE_STALE_MS) {\n        b.windRaw = b.vaneRaw; b.windTs = b.vaneTs; b.windMode = WIND_MODE; b.windSource = \"vane\";\n    } else if (typeof b.manualWindDir === \"number\") {\n        b.windRaw = b.manualWindDir; b.windTs = now; b.windMode = \"compass\"; b.windSource = \"manual\";\n    } else {\n        b.windSource = null;            // windTs ages out, the screen shows no wind\n    }\n}\n\n// sailcoach/wind from the coach (Azure, retained): {\"dir_deg\":225} or {\"dir_deg\":null} to clear\nif (msg.topic === \"sailcoach/wind\") {\n    let w = msg.payload;\n    if (typeof w === \"string\") { try { w = JSON.parse(w); } catch (e) { w = null; } }\n    const b = flow.get(\"boat\") || {};\n    const d = w ? Number(w.dir_deg) : NaN;\n    b.manualWindDir = (w && w.dir_deg !== null && isFinite(d)) ? ((d % 360) + 360) % 360 : null;\n    pickWind(b, Date.now());\n    flow.set(\"boat\", b);\n    node.status({ fill: \"blue\", shape: \"dot\", text: b.manualWindDir === null ? \"typed-in wind cleared\" : \"typed-in wind \" + b.manualWindDir + \"°\" });\n    return null;\n}\n\n// GPSSimData (tools/gps-sim): only while the real GPS has had no fix for 10 s\nif (msg.topic === \"GPSSimData\") {\n    let g = msg.payload;\n    if (typeof g === \"string\") { try { g = JSON.parse(g); } catch (e) { g = null; } }\n    const b = flow.get(\"boat\") || {};\n    const now = Date.now();\n    if (!g || now - (b.realFixTs || 0) < REAL_GPS_WINS_MS) return null;\n    let sog = Number(g.sog_knots ?? g.sog_kn);\n    if (!isFinite(sog) && isFinite(Number(g.sog_kmh))) sog = Number(g.sog_kmh) / 1.852;\n    if (!isFinite(sog) || g.fix === false) return null;\n    b.sog = Math.max(0, sog); b.speedTs = now; b.gpsFix = true; b.gpsSource = \"sim\"; b.simTs = now;\n    pickWind(b, now);\n    flow.set(\"boat\", b);\n    return null;\n}\n\nfunction flatten(obj, out) {\n    out = out || {};\n    for (const k in obj) {\n        const v = obj[k];\n        if (v !== null && typeof v === \"object\" && !Array.isArray(v)) flatten(v, out);\n        else out[k] = v;\n    }\n    return out;\n}\nfunction pick(data, names) {\n    for (const n of names) {\n        if (data[n] !== undefined && data[n] !== null && data[n] !== \"\") return data[n];\n    }\n    return undefined;\n}\n\n// raw/vane {valid, raw, sensor_deg, north_raw, angle_deg}: only the wind angle,\n// and only when valid. (Its \"valid\" flag is about the magnet, not the GPS fix.)\n// angle_deg already has the north (0°) calibration from the screen's\n// \"Set North\" button applied by the ESP32; sensor_deg is the uncalibrated angle.\nif (msg.topic === \"raw/vane\") {\n    const v = msg.payload || {};\n    const deg = Number(v.angle_deg !== undefined ? v.angle_deg : v.sensor_deg);\n    if (v.valid === false || !isFinite(deg)) return null;\n    const b = flow.get(\"boat\") || {};\n    b.vaneRaw = deg + WIND_OFFSET;\n    b.vaneTs = Date.now();\n    pickWind(b, b.vaneTs);\n    flow.set(\"boat\", b);\n    return null;\n}\n\nlet data = {};\nif (msg.payload !== null && typeof msg.payload === \"object\") {\n    data = flatten(msg.payload);\n} else {\n    const key = String(msg.topic || \"\").split(\"/\").pop();\n    data[key] = msg.payload;\n}\n\nconst boat = flow.get(\"boat\") || {};\nconst now = Date.now();\n\nconst heading = Number(pick(data, NAMES.heading));\nif (isFinite(heading)) { boat.heading = ((heading % 360) + 360) % 360; boat.headingTs = now; }\n\nconst heel = Number(pick(data, NAMES.heel));\nif (isFinite(heel)) { boat.heel = heel * HEEL_SIGN; boat.heelTs = now; }\n\n// GPS speed and fix. While the simulator is standing in for a GPS with no\n// fix, a \"no fix\" from the real GPS does not blank the screen.\nconst fix = pick(data, NAMES.fix);\nlet realFix = fix !== undefined ? (fix === true || fix === 1 || fix === \"1\" || fix === \"true\") : undefined;\nif (data.location_valid === false) realFix = false;\nconst simActive = now - (boat.simTs || 0) < 3000;\nlet sog = Number(pick(data, NAMES.sog));\nif (realFix === true || (realFix === undefined && isFinite(sog))) {\n    boat.realFixTs = now; boat.gpsSource = \"gps\";\n}\nif (!(simActive && realFix === false)) {\n    if (isFinite(sog)) {\n        if (SPEED_UNIT === \"ms\") sog = sog * 1.943844;\n        if (SPEED_UNIT === \"kmh\") sog = sog * 0.539957;\n        boat.sog = Math.max(0, sog); boat.speedTs = now;\n    }\n    if (realFix !== undefined) boat.gpsFix = realFix;\n    else if (isFinite(sog)) boat.gpsFix = true;\n}\n\nconst wind = Number(pick(data, NAMES.wind));\nif (isFinite(wind)) { boat.vaneRaw = wind + WIND_OFFSET; boat.vaneTs = now; }\npickWind(boat, now);\n\nflow.set(\"boat\", boat);\nreturn null;\n",
         "outputs": 0,
         "timeout": 0,
         "noerr": 6,
@@ -407,7 +408,7 @@
         "type": "function",
         "z": "4808780c7bdb5d4f",
         "name": "Build screen frame",
-        "func": "// ================================================================\n// BUILD SCREEN FRAME - runs every 0.5 s and after any race command\n// ================================================================\n// Works out wind angle, race time, distance, average + max speed and\n// sends one JSON message to every connected screen.\n\nconst BOAT_ID = env.get(\"BOAT_ID\") || \"boat1\";\nconst STALE_S = 5;\n\nconst now = Date.now();\nconst b = flow.get(\"boat\") || {};\nlet race = flow.get(\"race\") || { state: \"idle\", dist: 0, timeS: 0, max: 0 };\nconst age = ts => ts ? (now - ts) / 1000 : null;\nconst n360 = a => ((a % 360) + 360) % 360;\nconst n180 = a => { a = n360(a); return a > 180 ? a - 360 : a; };\n\nconst speedAge = age(b.speedTs);\nconst sogFresh = speedAge !== null && speedAge <= STALE_S;\nlet event = null;\n\n// The countdown gun is fired by \"Race control\" (on the 1 s fleet tick), which\n// also starts the session; the screen just shows the countdown until then.\n\n// Add up distance and time while racing (only when speed is fresh)\nif (race.state === \"racing\") {\n    const dt = Math.min(5, Math.max(0, (now - (race.lastTick || now)) / 1000));\n    if (sogFresh) {\n        race.dist += b.sog * dt / 3600;      // nautical miles\n        race.timeS += dt;\n        race.max = Math.max(race.max || 0, b.sog);\n    }\n    race.lastTick = now;\n}\nflow.set(\"race\", race);\n\n// Wind: angle relative to the bow (+ = from starboard) and compass direction\nlet windDir = null, windAngle = null;\nif (typeof b.windRaw === \"number\") {\n    if (b.windMode === \"compass\") {\n        windDir = n360(b.windRaw);\n        if (typeof b.heading === \"number\") windAngle = n180(windDir - b.heading);\n    } else {\n        windAngle = n180(b.windRaw);\n        if (typeof b.heading === \"number\") windDir = n360(b.heading + b.windRaw);\n    }\n}\n\nconst avg = race.timeS > 0 ? race.dist / (race.timeS / 3600) : null;\nconst round = (v, d) => typeof v === \"number\" ? Math.round(v * Math.pow(10, d)) / Math.pow(10, d) : null;\n\nmsg = { payload: JSON.stringify({\n    type: \"frame\", t: now, boat: BOAT_ID,\n    heading: round(b.heading, 1),\n    heel: round(b.heel, 1),\n    sog: round(b.sog, 2),\n    wind: { dir: round(windDir, 0), angle: round(windAngle, 0) },\n    race: { state: race.state, startAt: race.startAt || null, endAt: race.endAt || null,\n            source: race.source || null, avg: round(avg, 2),\n            max: (race.state === \"racing\" || race.state === \"finished\") ? round(race.max, 2) : null, dist: round(race.dist, 3) },\n    status: { gps: !!b.gpsFix, headingAge: round(age(b.headingTs), 1),\n              speedAge: round(speedAge, 1), windAge: round(age(b.windTs), 1) }\n}) };\nreturn [msg, event];\n",
+        "func": "// ================================================================\n// BUILD SCREEN FRAME - runs every 0.5 s and after any race command\n// ================================================================\n// Works out wind angle, race time, distance, average + max speed and\n// sends one JSON message to every connected screen.\n\nconst BOAT_ID = env.get(\"BOAT_ID\") || \"boat1\";\nconst STALE_S = 5;\n\nconst now = Date.now();\nconst b = flow.get(\"boat\") || {};\nlet race = flow.get(\"race\") || { state: \"idle\", dist: 0, timeS: 0, max: 0 };\nconst age = ts => ts ? (now - ts) / 1000 : null;\nconst n360 = a => ((a % 360) + 360) % 360;\nconst n180 = a => { a = n360(a); return a > 180 ? a - 360 : a; };\n\nconst speedAge = age(b.speedTs);\nconst sogFresh = speedAge !== null && speedAge <= STALE_S;\nlet event = null;\n\n// The countdown gun is fired by \"Race control\" (on the 1 s fleet tick), which\n// also starts the session; the screen just shows the countdown until then.\n\n// Add up distance and time while racing (only when speed is fresh)\nif (race.state === \"racing\") {\n    const dt = Math.min(5, Math.max(0, (now - (race.lastTick || now)) / 1000));\n    if (sogFresh) {\n        race.dist += b.sog * dt / 3600;      // nautical miles\n        race.timeS += dt;\n        race.max = Math.max(race.max || 0, b.sog);\n    }\n    race.lastTick = now;\n}\nflow.set(\"race\", race);\n\n// Wind: angle relative to the bow (+ = from starboard) and compass direction\nlet windDir = null, windAngle = null;\nif (typeof b.windRaw === \"number\") {\n    if (b.windMode === \"compass\") {\n        windDir = n360(b.windRaw);\n        if (typeof b.heading === \"number\") windAngle = n180(windDir - b.heading);\n    } else {\n        windAngle = n180(b.windRaw);\n        if (typeof b.heading === \"number\") windDir = n360(b.heading + b.windRaw);\n    }\n}\n\nconst avg = race.timeS > 0 ? race.dist / (race.timeS / 3600) : null;\nconst round = (v, d) => typeof v === \"number\" ? Math.round(v * Math.pow(10, d)) / Math.pow(10, d) : null;\n\nmsg = { payload: JSON.stringify({\n    type: \"frame\", t: now, boat: BOAT_ID,\n    heading: round(b.heading, 1),\n    heel: round(b.heel, 1),\n    sog: round(b.sog, 2),\n    wind: { dir: round(windDir, 0), angle: round(windAngle, 0) },\n    race: { state: race.state, startAt: race.startAt || null, endAt: race.endAt || null,\n            source: race.source || null, avg: round(avg, 2),\n            max: (race.state === \"racing\" || race.state === \"finished\") ? round(race.max, 2) : null, dist: round(race.dist, 3) },\n    status: { gps: !!b.gpsFix, gpsSource: b.gpsFix ? (b.gpsSource || \"gps\") : null,\n              windSource: b.windSource || null, headingAge: round(age(b.headingTs), 1),\n              speedAge: round(speedAge, 1), windAge: round(age(b.windTs), 1) }\n}) };\nreturn [msg, event];\n",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
@@ -1166,6 +1167,141 @@
         "wires": [
             [
                 "5cc0d032041de0a9"
+            ]
+        ]
+    },
+    {
+        "id": "f1ee7fd0a2b3c4e6",
+        "type": "comment",
+        "z": "4808780c7bdb5d4f",
+        "name": "Coach asks for past sessions (Azure phase 4): read dinghy_summary, answer on Azure",
+        "info": "The coach's Sessions page asks this boat for its session list or one session's 10 s points.\nRequests: sailcoach/<DEVICE_ID>/request. Answers: sailcoach/<DEVICE_ID>/response/<req_id>.\nThe InfluxDB token in Smart_Boat_Influx needs READ on dinghy_summary as well as write.",
+        "x": 620,
+        "y": 840,
+        "wires": []
+    },
+    {
+        "id": "f1ee7fd0a2b3c4e1",
+        "type": "mqtt in",
+        "z": "4808780c7bdb5d4f",
+        "name": "Coach requests (Azure)",
+        "topic": "sailcoach/+/request",
+        "qos": "1",
+        "datatype": "json",
+        "broker": "cce352a7946a1681",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 200,
+        "y": 880,
+        "wires": [
+            [
+                "f1ee7fd0a2b3c4e2"
+            ]
+        ]
+    },
+    {
+        "id": "f1ee7fd0a2b3c4e2",
+        "type": "function",
+        "z": "4808780c7bdb5d4f",
+        "name": "Session request",
+        "func": "// ================================================================\n// SESSION REQUEST - the coach asks this boat for its past sessions\n// ================================================================\n// In (Azure, sailcoach/<DEVICE_ID>/request), not retained:\n//   {\"req_id\":\"k3x9\",\"type\":\"sessions\",\"days\":90}\n//        -> the list of finished sessions (session_summary in dinghy_summary)\n//   {\"req_id\":\"k3x9\",\"type\":\"session\",\"session_id\":\"unit01_20261126_101500\",\n//    \"from\":<epoch ms>,\"to\":<epoch ms>}\n//        -> that session's 10 s summary points (summary_10s), for its charts\n// The answer goes back on sailcoach/<DEVICE_ID>/response/<req_id>.\n// Data stays on the boat: only what the coach asks for is sent.\n//\n// Output 1: msg.query (Flux) for \"Read summaries\" (influxdb in)\n// Output 2: an error answer straight to Azure\n\nconst DEVICE_ID = env.get(\"DEVICE_ID\") || env.get(\"BOAT_ID\") || \"unit01\";\nconst BUCKET = \"dinghy_summary\";\nconst MAX_SESSIONS = 100;\nconst MAX_POINTS = 2000;           // 10 s points: about 5.5 hours\n\nconst parts = String(msg.topic || \"\").split(\"/\");\nif (parts[1] !== DEVICE_ID) return null;           // for another boat\n\nlet p = msg.payload;\nif (typeof p === \"string\") { try { p = JSON.parse(p); } catch (e) { p = null; } }\nif (!p || typeof p !== \"object\") return null;\nconst reqId = String(p.req_id || \"\").replace(/[^A-Za-z0-9_-]/g, \"\").slice(0, 40);\nif (!reqId) return null;\n\nfunction fail(why) {\n    node.warn(\"coach request \" + reqId + \": \" + why);\n    return [null, { topic: \"sailcoach/\" + DEVICE_ID + \"/response/\" + reqId, qos: 1, retain: false,\n                    payload: { req_id: reqId, ok: false, type: p.type, device_id: DEVICE_ID, error: why, t: Date.now() } }];\n}\nconst iso = ms => new Date(ms).toISOString();\n\nlet query;\nif (p.type === \"sessions\") {\n    const days = Math.min(3650, Math.max(1, Math.round(Number(p.days) || 90)));\n    query = `from(bucket: \"${BUCKET}\")\n  |> range(start: -${days}d)\n  |> filter(fn: (r) => r._measurement == \"session_summary\" and r.device_id == \"${DEVICE_ID}\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> sort(columns: [\"_time\"], desc: true)\n  |> limit(n: ${MAX_SESSIONS})`;\n} else if (p.type === \"session\") {\n    const sid = String(p.session_id || \"\");\n    if (!/^[A-Za-z0-9_-]{1,64}$/.test(sid)) return fail(\"bad session_id\");\n    const from = Number(p.from), to = Number(p.to);\n    // a margin either side; without times, look back a year\n    const range = Number.isFinite(from) && Number.isFinite(to) && to > from\n        ? `start: ${iso(from - 120000)}, stop: ${iso(to + 120000)}` : \"start: -365d\";\n    query = `from(bucket: \"${BUCKET}\")\n  |> range(${range})\n  |> filter(fn: (r) => r._measurement == \"summary_10s\" and r.device_id == \"${DEVICE_ID}\" and r.session_id == \"${sid}\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> sort(columns: [\"_time\"])\n  |> limit(n: ${MAX_POINTS})`;\n} else {\n    return fail(\"unknown request type\");\n}\n\nmsg.query = query;\nmsg.req = { req_id: reqId, type: p.type, session_id: p.session_id || null, at: Date.now() };\nnode.status({ fill: \"blue\", shape: \"dot\", text: p.type + \" \" + (p.session_id || \"\") });\nreturn [msg, null];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "outputLabels": [
+            "Flux query",
+            "error answer"
+        ],
+        "x": 420,
+        "y": 880,
+        "wires": [
+            [
+                "f1ee7fd0a2b3c4e3"
+            ],
+            [
+                "f1ee7fd0a2b3c4d7"
+            ]
+        ]
+    },
+    {
+        "id": "f1ee7fd0a2b3c4e3",
+        "type": "influxdb in",
+        "z": "4808780c7bdb5d4f",
+        "influxdb": "7f16a18f9ad2a5a4",
+        "name": "Read summaries",
+        "query": "",
+        "rawOutput": false,
+        "precision": "",
+        "retentionPolicy": "",
+        "org": "sailcoach",
+        "x": 630,
+        "y": 880,
+        "wires": [
+            [
+                "f1ee7fd0a2b3c4e4"
+            ]
+        ]
+    },
+    {
+        "id": "f1ee7fd0a2b3c4e5",
+        "type": "catch",
+        "z": "4808780c7bdb5d4f",
+        "name": "query failed",
+        "scope": [
+            "f1ee7fd0a2b3c4e3"
+        ],
+        "uncaught": false,
+        "x": 630,
+        "y": 930,
+        "wires": [
+            [
+                "f1ee7fd0a2b3c4e4"
+            ]
+        ]
+    },
+    {
+        "id": "f1ee7fd0a2b3c4e4",
+        "type": "function",
+        "z": "4808780c7bdb5d4f",
+        "name": "Session response",
+        "func": "// ================================================================\n// SESSION RESPONSE - the answer to the coach, on Azure\n// ================================================================\n// In:  rows from \"Read summaries\" (influxdb in), with msg.req from\n//      \"Session request\"; or an error from the Catch node.\n// Out: sailcoach/<DEVICE_ID>/response/<req_id>, not retained:\n//   sessions: {req_id, ok, type, device_id, running, sessions: [\n//                {session_id, started_at, ended_at, duration_s, distance_nm,\n//                 avg_speed_kn, max_speed_kn, avg_heel_deg, max_heel_deg,\n//                 boat_id, sailor, coach_session}]}           newest first\n//   session:  {req_id, ok, type, device_id, session_id,\n//              fields: [\"t\",\"speed_kn\",\"max_speed_kn\",\"heel_deg\",\"pitch_deg\",\"boom_deg\",\"heading_deg\"],\n//              points: [[t, ...], ...]}                       every 10 s\n\nconst DEVICE_ID = env.get(\"DEVICE_ID\") || env.get(\"BOAT_ID\") || \"unit01\";\nconst req = msg.req || {};\nif (!req.req_id) return null;\nconst out = { req_id: req.req_id, ok: true, type: req.type, device_id: DEVICE_ID, t: Date.now() };\nconst num = v => (typeof v === \"number\" && Number.isFinite(v)) ? v : null;\nconst r = (v, d) => num(v) === null ? null : Math.round(v * 10 ** d) / 10 ** d;\n\nif (msg.error) {\n    out.ok = false;\n    out.error = \"InfluxDB: \" + String(msg.error.message || msg.error).slice(0, 200);\n} else {\n    const rows = Array.isArray(msg.payload) ? msg.payload : [];\n    if (req.type === \"sessions\") {\n        out.sessions = rows.map(x => {\n            const ended = Date.parse(x._time);\n            const dur = num(x.duration_s);\n            return {\n                session_id: x.session_id, ended_at: ended,\n                started_at: dur !== null ? ended - dur * 1000 : null,\n                duration_s: dur, distance_nm: r(x.distance_nm, 3),\n                avg_speed_kn: r(x.avg_speed_kn, 2), max_speed_kn: r(x.max_speed_kn, 2),\n                avg_heel_deg: r(x.avg_heel_deg, 1), max_heel_deg: r(x.max_heel_deg, 1),\n                boat_id: x.boat_id || null, sailor: x.sailor || null, coach_session: x.coach_session || null\n            };\n        }).filter(s => s.session_id);\n        const live = global.get(\"session\") || {};\n        if (live.state === \"running\") out.running = { session_id: live.session_id, started_at: live.started_at };\n    } else {\n        const fields = [\"speed_kn\", \"max_speed_kn\", \"heel_deg\", \"pitch_deg\", \"boom_deg\", \"heading_deg\"];\n        out.session_id = req.session_id;\n        out.fields = [\"t\"].concat(fields);\n        out.points = rows.map(x => [Date.parse(x._time)].concat(fields.map(k => r(x[k], 1))));\n    }\n}\nnode.status({ fill: out.ok ? \"green\" : \"red\", shape: \"dot\",\n               text: req.type + (out.ok ? \" sent (\" + ((out.sessions || out.points || []).length) + \")\" : \" failed\") });\nreturn { topic: \"sailcoach/\" + DEVICE_ID + \"/response/\" + req.req_id, qos: 1, retain: false, payload: out };\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 850,
+        "y": 880,
+        "wires": [
+            [
+                "f1ee7fd0a2b3c4d7"
+            ]
+        ]
+    },
+    {
+        "id": "f1ee7fd0a2b3c4e7",
+        "type": "mqtt in",
+        "z": "4808780c7bdb5d4f",
+        "name": "Coach wind (Azure)",
+        "topic": "sailcoach/wind",
+        "qos": "1",
+        "datatype": "json",
+        "broker": "cce352a7946a1681",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 200,
+        "y": 960,
+        "wires": [
+            [
+                "1ae39a943566811f"
             ]
         ]
     }
