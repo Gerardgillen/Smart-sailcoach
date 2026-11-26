@@ -4,6 +4,11 @@ Each fake boat publishes the same topics a real Pi sends to the Azure broker:
   sailcoach/<unit>/live     every second (position, speed, heading, heel, boom, vane)
   sailcoach/<unit>/status   retained, every 10 s, Last Will {"online":false}
   sailcoach/<unit>/session  retained, one running session per boat
+  sailcoach/<unit>/race/state  retained (idle / countdown / racing / finished)
+  sailcoach/<unit>/event    session_start / session_stop / countdown / countdown_cancel
+
+The fake boats also obey the coach's start / stop / countdown buttons on
+sailcoach/race/cmd, the same way a real Pi's "Race control" does.
 
 The boats sail laps of an oval around CENTER_LAT / CENTER_LON, each at its
 own speed and starting point, so they spread out on the map.
@@ -65,6 +70,9 @@ class FakeBoat:
         self.angle = index * 2 * math.pi / max(1, len(UNITS))   # start spread round the oval
         self.started = time.time() - random.randint(60, 900)
         self.session_id = f"{unit}_{datetime.now(timezone.utc):%Y%m%d}_sim"
+        self.race_state = "racing"      # idle / countdown / racing / finished
+        self.gun_at = None
+        self.ended = None
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"fleet-sim-{unit}")
         if USER:
             self.client.username_pw_set(USER, PASSWORD)
@@ -72,11 +80,65 @@ class FakeBoat:
                              json.dumps({"online": False, "device_id": unit}), qos=1, retain=True)
 
     def connect(self) -> None:
+        self.client.on_connect = lambda c, *_: c.subscribe("sailcoach/race/cmd", qos=1)
+        self.client.on_message = self.on_command
         self.client.connect(HOST, PORT, keepalive=30)
         self.client.loop_start()
-        self.pub("session", {"state": "running", "session_id": self.session_id, "device_id": self.unit,
-                             "boat_id": self.unit, "started_at": int(self.started * 1000),
-                             "ended_at": None, "by": "sim"}, retain=True)
+        self.publish_state("sim")
+
+    def running(self) -> bool:
+        return self.race_state == "racing"
+
+    def publish_state(self, by: str, event: str = "hello") -> None:
+        ms = lambda t: int(t * 1000) if t else None
+        self.pub("session", {"state": "running" if self.running() else "stopped",
+                             "session_id": self.session_id, "device_id": self.unit, "boat_id": self.unit,
+                             "started_at": ms(self.started), "ended_at": ms(self.ended), "by": by}, retain=True)
+        start = self.gun_at if self.race_state == "countdown" else (self.started if self.race_state != "idle" else None)
+        self.pub("race/state", {"boat": self.unit, "event": event, "by": by, "state": self.race_state,
+                                "startAt": ms(start), "endAt": ms(self.ended), "session_id": self.session_id,
+                                "t": ms(time.time())}, retain=True)
+
+    def event(self, kind: str, **extra) -> None:
+        self.pub("event", {"type": kind, "ts": iso(time.time()), "session_id": self.session_id, **extra})
+
+    def start_session(self, t: float, by: str, event: str) -> None:
+        self.race_state, self.started, self.ended, self.gun_at = "racing", t, None, None
+        self.session_id = f"{self.unit}_{datetime.fromtimestamp(t, timezone.utc):%Y%m%d_%H%M%S}"
+        self.publish_state(by, event)
+        self.event("session_start", by=by)
+
+    def on_command(self, _client, _userdata, message) -> None:
+        try:
+            c = json.loads(message.payload)
+        except ValueError:
+            return
+        if c.get("boat") not in ("all", self.unit):
+            return
+        cmd, by, now = str(c.get("cmd", "")).lower(), c.get("source", "shore"), time.time()
+        cmd = {"session_start": "start", "session_stop": "stop"}.get(cmd, cmd)
+        if cmd == "start" and not self.running():
+            self.start_session(now, by, "start")
+        elif cmd == "countdown" and not self.running():
+            secs = min(600, max(1, float(c.get("seconds") or 10)))
+            at = c.get("start_at")
+            ok = isinstance(at, (int, float)) and now < at / 1000 <= now + secs + 5
+            self.race_state, self.gun_at = "countdown", (at / 1000 if ok else now + secs)
+            self.publish_state(by, "countdown")
+            self.event("countdown", by=by, seconds=round(self.gun_at - now))
+        elif cmd == "stop" and self.race_state == "countdown":
+            self.race_state, self.gun_at = "idle", None
+            self.publish_state(by, "stop")
+            self.event("countdown_cancel", by=by)
+        elif cmd == "stop" and self.running():
+            self.race_state, self.ended = "finished", now
+            self.publish_state(by, "stop")
+            self.event("session_stop", by=by, duration_s=round(now - self.started))
+        print(f"  {self.unit}: {cmd} from {by} -> {self.race_state}")
+
+    def check_gun(self, now: float) -> None:
+        if self.race_state == "countdown" and now >= self.gun_at:
+            self.start_session(self.gun_at, "coach", "gun")
 
     def pub(self, kind: str, payload: dict, retain: bool = False) -> None:
         self.client.publish(f"sailcoach/{self.unit}/{kind}", json.dumps(payload),
@@ -107,7 +169,8 @@ class FakeBoat:
         sog = max(0.0, self.speed_kn + random.uniform(-0.4, 0.4))
         self.pub("live", {
             "ts": iso(now), "device_id": self.unit, "boat_id": self.unit, "sailor": self.sailor,
-            "session_id": self.session_id, "session_state": "running",
+            "session_id": self.session_id if self.running() else None,
+            "session_state": "running" if self.running() else "stopped",
             "lat": round(lat, 6), "lon": round(lon, 6), "sog_kn": round(sog, 2),
             "cog_deg": round(heading, 1), "sats": 9, "source": "sim",
             "heading_deg": round((heading + random.uniform(-3, 3)) % 360, 1),
@@ -125,7 +188,7 @@ class FakeBoat:
             "hull_ok": not quiet, "boom_ok": not quiet, "vane_ok": not quiet, "gps_fix": not quiet,
             "gps_source": "sim", "wifi_rssi_dbm": random.randint(-72, -55),
             "hull_hz": 10.0, "boom_hz": 19.8, "boom_battery_v": round(3.95 - (now - self.started) / 36000, 2),
-            "session_state": "running",
+            "session_state": "running" if self.running() else "stopped",
         }, retain=True)
 
     def offline(self) -> None:
@@ -158,6 +221,7 @@ def main() -> int:
         now = time.time()
         dt, last = now - last, now
         for b in boats:
+            b.check_gun(now)
             b.publish_live(now, dt)
         if now - last_status >= 10:
             last_status = now
