@@ -10,3 +10,6 @@ __pycache__/
 **/include/secrets.h
 .env
 KEY_API.txt
+
+# Coach Node-RED secrets, if copied into the repo by mistake
+coach.env

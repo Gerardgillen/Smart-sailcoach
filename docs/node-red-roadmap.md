@@ -116,14 +116,16 @@ Proposed contract (to confirm with the teammate):
 Planned in six phases in the "Azure coach Node-RED plan" doc (25 Nov 2026).
 Topics stay under `sailcoach/` (not the PDF's `fleet/`).
 
-- **Azure phase 1 (done in this PR): connect the Pi to Azure.** `Fleet feed
+- **Azure phase 1 (done, PR #5): connect the Pi to Azure.** `Fleet feed
   (Azure)` publishes `sailcoach/<DEVICE_ID>/live` (1 Hz), `status` (retained,
   Last Will), `session`, `race/state` and `event` to the Azure broker, and the
   Pi takes `sailcoach/race/cmd` from Azure. `Smart_Boat/Data` is gone. The
   NiclaBoom now sends its battery voltage, which reaches the coach as
   `boom_battery_v`. Details in `node-red/README.md` (Azure coach feed).
-- Azure phase 2: Node-RED on a small Azure VM with the live fleet page (map,
-  a card per boat, health), plus a fleet simulator for boats 2 to 4.
+- **Azure phase 2 (done in this PR): live fleet view.** `azure/`: the coach
+  Node-RED (npm install on a small VM, login required) with the Fleet page (map
+  with every boat and trail, a card per boat, health, events), and
+  `tools/fleet-sim` for fake boats 2 to 4. Setup in `azure/README.md`.
 - Azure phase 3: start / stop and a 10 s countdown start from the coach.
 - Azure phase 4: the coach asks a boat for its session list and summaries
   (`sailcoach/<DEVICE_ID>/request` and `.../response/<req_id>`).

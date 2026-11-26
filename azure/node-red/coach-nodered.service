@@ -1,0 +1,22 @@
+# systemd service: keeps the coach Node-RED running and starts it on boot.
+# Install (replace YOURUSER with your VM login name, e.g. the output of `whoami`):
+#   sed "s/YOURUSER/$(whoami)/g" coach-nodered.service | sudo tee /etc/systemd/system/coach-nodered.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now coach-nodered
+[Unit]
+Description=Coach Node-RED (sailcoach fleet dashboard)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=YOURUSER
+WorkingDirectory=/home/YOURUSER
+EnvironmentFile=/home/YOURUSER/.node-red/coach.env
+Environment="NODE_OPTIONS=--max_old_space_size=512"
+ExecStart=/usr/bin/env node-red --userDir /home/YOURUSER/.node-red --settings /home/YOURUSER/Smart-sailcoach/azure/node-red/settings.js
+Restart=on-failure
+RestartSec=10
+KillSignal=SIGINT
+
+[Install]
+WantedBy=multi-user.target
