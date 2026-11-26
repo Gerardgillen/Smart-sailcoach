@@ -59,6 +59,13 @@ node-red`, Node.js from NodeSource). No Docker. Commands run on the VM over SSH.
    cd ~ && git clone https://github.com/Gerardgillen/Smart-sailcoach.git
    ```
    (Already cloned: `cd ~/Smart-sailcoach && git pull`.)
+
+   **Without the repo on the VM:** you can skip the clone. Paste
+   `coach-flow.json` into the editor's Import box (step 6), and instead of
+   steps 4, 5 and 9, add the logins to your own `~/.node-red/settings.js`:
+   `adminAuth` for the editor, plus
+   `httpNodeAuth: {user:"coach", pass:"<same $2b$... hash>"}` for the
+   dashboard. Then restart Node-RED.
 3. **Install Dashboard 2** into your Node-RED folder:
    ```bash
    cd ~/.node-red && npm install @flowfuse/node-red-dashboard@1.33.0
