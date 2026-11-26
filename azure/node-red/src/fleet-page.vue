@@ -1,5 +1,16 @@
 <template>
     <div class="cf">
+        <div class="cf-race">
+            <span class="cf-race-label">All boats</span>
+            <select v-model.number="countdownS" title="Countdown before the gun">
+                <option :value="0">Start now</option>
+                <option v-for="s in countdowns" :key="s" :value="s">{{ s < 60 ? s + ' s' : (s / 60) + ' min' }} countdown</option>
+            </select>
+            <button type="button" class="cf-go" @click="startBoat('all')" :disabled="!liveCount">Start all</button>
+            <button type="button" class="cf-stop" @click="stopBoat('all')" :disabled="!anyActive">Stop all</button>
+            <span class="cf-quiet">Boats that are offline when you press a button do not get it.</span>
+        </div>
+
         <div class="cf-bar">
             <div class="cf-title">
                 <span class="cf-count">{{ liveCount }} of {{ boats.length }} boats live</span>
@@ -39,11 +50,25 @@
                     <div><label>Wind vane</label><span>{{ fmt(b.vane_deg, 0) }}°</span></div>
                 </div>
 
-                <div :class="['cf-session', b.session_state === 'running' ? 'on' : '']">
-                    <template v-if="b.session_state === 'running'">
-                        Session running <span class="cf-timer">{{ elapsed(b.started_at) }}</span>
-                    </template>
-                    <template v-else>Session stopped</template>
+                <div :class="['cf-session', b.race_state === 'countdown' ? 'count' : (b.session_state === 'running' ? 'on' : '')]">
+                    <span>
+                        <template v-if="b.race_state === 'countdown'">
+                            Gun in <span class="cf-timer">{{ toGun(b.gun_at) }}</span>
+                        </template>
+                        <template v-else-if="b.session_state === 'running'">
+                            Session running <span class="cf-timer">{{ elapsed(b.started_at) }}</span>
+                        </template>
+                        <template v-else>Session stopped</template>
+                    </span>
+                    <button v-if="b.race_state === 'countdown'" type="button" class="cf-small cf-stop"
+                            @click="stopBoat(b.unit)" :disabled="!reachable(b)">Cancel</button>
+                    <button v-else-if="b.session_state === 'running'" type="button" class="cf-small cf-stop"
+                            @click="stopBoat(b.unit)" :disabled="!reachable(b)">Stop</button>
+                    <button v-else type="button" class="cf-small cf-go"
+                            @click="startBoat(b.unit)" :disabled="!reachable(b)">Start{{ countdownS ? ' (' + countdownLabel + ')' : '' }}</button>
+                </div>
+                <div v-if="b.pending" :class="['cf-pending', b.pending.no_reply ? 'bad' : '']">
+                    {{ b.pending.no_reply ? 'No reply from the boat to ' + b.pending.cmd : 'Sent ' + b.pending.cmd + ', waiting for the boat…' }}
                 </div>
 
                 <div class="cf-health">
@@ -66,7 +91,7 @@
         <div class="cf-events">
             <div class="cf-events-title">Recent events</div>
             <div v-if="!events.length" class="cf-quiet">None yet</div>
-            <div v-for="(e, i) in events" :key="i" class="cf-event">
+            <div v-for="(e, i) in events" :key="i" :class="['cf-event', e.unit === 'coach' ? 'coach' : '']">
                 <span class="cf-ev-time">{{ clock(e.ts) }}</span>
                 <span class="cf-swatch" :style="{ background: colour(e.unit) }"></span>
                 <b>{{ e.unit }}</b> {{ eventText(e) }}
@@ -78,10 +103,12 @@
 <script>
 export default {
     data() {
-        return { boats: [], events: [], error: "", nowMs: Date.now() };
+        return { boats: [], events: [], error: "", nowMs: Date.now(), countdowns: [10, 30, 60, 180, 300], countdownS: 10 };
     },
     computed: {
         liveCount() { return this.boats.filter(b => b.link === "ok" || b.link === "late").length; },
+        anyActive() { return this.boats.some(b => this.reachable(b) && (b.race_state === "countdown" || b.session_state === "running")); },
+        countdownLabel() { const s = this.countdownS; return s < 60 ? s + " s" : (s / 60) + " min"; },
         hasPositions() { return this.boats.some(b => Number.isFinite(b.lat) && Number.isFinite(b.lon)); }
     },
     watch: {
@@ -122,7 +149,7 @@ export default {
             const palette = ["#1f6feb", "#d1495b", "#2e9e44", "#8e44ad", "#e67e22", "#00838f"];
             const units = this.boats.map(b => b.unit);
             const i = units.indexOf(unit);
-            return palette[(i < 0 ? 0 : i) % palette.length];
+            return i < 0 ? "#9aa5b1" : palette[i % palette.length];
         },
         linkText(b) {
             return { ok: "Live", late: "Late", lost: "Lost", offline: "Offline" }[b.link] || b.link;
@@ -140,6 +167,23 @@ export default {
             const two = n => String(n).padStart(2, "0");
             return (h ? h + ":" + two(mm) : mm) + ":" + two(ss);
         },
+        toGun(gunAt) {
+            if (!Number.isFinite(gunAt)) return "";
+            const s = Math.max(0, Math.ceil((gunAt - this.nowMs) / 1000));
+            return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+        },
+        reachable(b) { return b.link === "ok" || b.link === "late"; },
+        startBoat(boat) {
+            const s = this.countdownS;
+            const what = boat === "all" ? "every boat" : boat;
+            if (boat === "all" && !window.confirm((s ? "Start a " + this.countdownLabel + " countdown for " : "Start ") + what + "?")) return;
+            this.send({ topic: "fleet/cmd", payload: s ? { cmd: "countdown", boat, seconds: s } : { cmd: "start", boat } });
+        },
+        stopBoat(boat) {
+            const what = boat === "all" ? "every boat" : boat;
+            if (!window.confirm("Stop " + what + "? This ends the session (or cancels the countdown).")) return;
+            this.send({ topic: "fleet/cmd", payload: { cmd: "stop", boat } });
+        },
         clock(ts) {
             const d = new Date(ts);
             return isNaN(d) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -149,6 +193,13 @@ export default {
             if (e.type === "session_stop") {
                 const d = Number.isFinite(e.duration_s) ? " after " + Math.round(e.duration_s / 60) + " min" : "";
                 return "stopped its session" + d + (e.by ? " (" + e.by + ")" : "");
+            }
+            if (e.type === "countdown") return "countdown started" + (Number.isFinite(e.seconds) ? " (" + e.seconds + " s)" : "") + (e.by ? " (" + e.by + ")" : "");
+            if (e.type === "countdown_cancel") return "countdown cancelled" + (e.by ? " (" + e.by + ")" : "");
+            if (e.type.indexOf("coach_") === 0) {
+                const to = e.boat === "all" ? "all boats" : e.boat;
+                if (e.type === "coach_countdown") return "sent a " + e.seconds + " s countdown to " + to;
+                return "sent " + e.type.slice(6) + " to " + to;
             }
             return e.type;
         },
@@ -182,6 +233,7 @@ export default {
             if (p.type === "fleet") {
                 this.boats = Array.isArray(p.boats) ? p.boats : [];
                 this.events = Array.isArray(p.events) ? p.events : [];
+                if (Array.isArray(p.countdowns) && p.countdowns.length) this.countdowns = p.countdowns;
                 this.drawFleet();
             } else if (p.type === "trails") {
                 const m = this.m;
@@ -249,6 +301,14 @@ export default {
 
 <style>
 .cf { font: 14px/1.35 system-ui, sans-serif; color: #102a43; }
+.cf-race { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; padding: 8px 10px; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; }
+.cf-race-label { font-weight: 700; }
+.cf-race select { font: 600 13px/1 system-ui, sans-serif; padding: 7px 8px; border-radius: 6px; border: 1px solid #9aa5b1; background: #fff; color: #102a43; }
+.cf-race button, .cf-small { font: 700 13px/1 system-ui, sans-serif; padding: 8px 14px; border-radius: 6px; border: none; color: #fff; cursor: pointer; }
+.cf-small { padding: 5px 10px; font-size: 12px; }
+.cf-go { background: #2e9e44; }
+.cf-stop { background: #d64545; }
+.cf-race button:disabled, .cf-small:disabled { opacity: 0.4; cursor: default; }
 .cf-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
 .cf-count { font-weight: 700; font-size: 16px; margin-right: 10px; }
 .cf-quiet { color: #829ab1; }
@@ -284,8 +344,12 @@ export default {
 .cf-grid div { display: flex; flex-direction: column; }
 .cf-grid label { font-size: 11px; color: #829ab1; text-transform: uppercase; letter-spacing: 0.3px; }
 .cf-grid span { font-size: 18px; font-weight: 700; }
-.cf-session { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: #f0f4f8; color: #486581; font-weight: 600; }
+.cf-session { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: #f0f4f8; color: #486581; font-weight: 600; }
 .cf-session.on { background: #e3f4e6; color: #1b6e2e; }
+.cf-session.count { background: #fff4d6; color: #8a5a00; }
+.cf-pending { font-size: 12px; color: #486581; margin: -2px 0 4px; }
+.cf-pending.bad { color: #c62828; font-weight: 600; }
+.cf-event.coach { color: #486581; }
 .cf-timer { font-variant-numeric: tabular-nums; font-weight: 800; margin-left: 4px; }
 .cf-health { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; font-size: 13px; }
 .cf-dot::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; background: #9aa5b1; }

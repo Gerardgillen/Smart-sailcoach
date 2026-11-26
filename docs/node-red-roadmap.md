@@ -122,11 +122,15 @@ Topics stay under `sailcoach/` (not the PDF's `fleet/`).
   Pi takes `sailcoach/race/cmd` from Azure. `Smart_Boat/Data` is gone. The
   NiclaBoom now sends its battery voltage, which reaches the coach as
   `boom_battery_v`. Details in `node-red/README.md` (Azure coach feed).
-- **Azure phase 2 (done in this PR): live fleet view.** `azure/`: the coach
+- **Azure phase 2 (done, PR #6): live fleet view.** `azure/`: the coach
   Node-RED (npm install on a small VM, login required) with the Fleet page (map
   with every boat and trail, a card per boat, health, events), and
   `tools/fleet-sim` for fake boats 2 to 4. Setup in `azure/README.md`.
-- Azure phase 3: start / stop and a 10 s countdown start from the coach.
+- **Azure phase 3 (done in this PR): start / stop from the coach.** Start
+  all / Stop all and per-boat buttons on the Fleet page, with a countdown
+  (10 s default, up to 5 min). The Pi's `Race control` handles `countdown`
+  and fires the gun itself; the coach sends the gun time so boats start
+  together. The fleet simulator obeys the same commands.
 - Azure phase 4: the coach asks a boat for its session list and summaries
   (`sailcoach/<DEVICE_ID>/request` and `.../response/<req_id>`).
 - Azure phase 5: the coach enters the sailor list; sailors pick their name on
