@@ -110,6 +110,10 @@ password values.
 | `raw/vane` | No | AS5600 vane reading |
 | `raw/gps` | No | Valid GPS fields |
 | `gw/status` | Yes | Gateway and BLE link health |
+| `gw/ack` | No | Reply to a command received on `gw/cmd` |
+
+The gateway also subscribes to `gw/cmd` for commands from Node-RED (see
+"Wind vane north calibration" below).
 
 ### Hull
 
@@ -201,11 +205,46 @@ are not valid are omitted:
   "valid": true,
   "raw": 2048,
   "sensor_deg": 180.0,
+  "north_raw": 1024,
+  "angle_deg": 90.0,
   "uptime_ms": 123456
 }
 ```
 
+`sensor_deg` is the uncalibrated AS5600 angle. `angle_deg` is the angle after
+the north calibration, `(raw - north_raw + 360) % 360`, worked out in raw
+counts. Node-RED uses `angle_deg`.
+
 When the vane is invalid, only `valid:false` and `uptime_ms` are sent.
+
+### Wind vane north calibration
+
+The north (0°) offset is the raw AS5600 count saved in flash with the
+`Preferences` (NVS) library, namespace `vane`, key `north_raw`. It is loaded at
+boot, so it survives power cycles. Until it is set, it is 0 and `angle_deg`
+equals `sensor_deg`.
+
+To set it, point the vane at the reference direction and press **Set North
+(0°)** in the boat display's settings (tap it twice to confirm). Node-RED sends
+this to the gateway on `gw/cmd`:
+
+```json
+{"cmd": "vane_set_north"}
+```
+
+The gateway saves its current raw reading as `north_raw` and replies on
+`gw/ack`:
+
+```json
+{"cmd": "vane_set_north", "ok": true, "north_raw": 1024, "north_deg": 90.0}
+```
+
+If the vane has no valid reading (no magnet), nothing is saved and the reply
+has `"ok": false` and a `reason`. You can also send the command by hand:
+
+```bash
+mosquitto_pub -h <pi> -t gw/cmd -m '{"cmd":"vane_set_north"}'
+```
 
 ## Building and uploading
 

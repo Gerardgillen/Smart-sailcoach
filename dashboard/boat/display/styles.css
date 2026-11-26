@@ -191,6 +191,8 @@ body.nolink #app { opacity: 0.45; }
 .sheet-card h2 { font-size: 1.3rem; letter-spacing: 0.04em; }
 .sheet-btn { width: 100%; }
 .sheet-info { font-size: 0.9rem; color: var(--muted); word-break: break-all; }
+.sheet-btn.armed { background: var(--warn); border-color: var(--warn); color: var(--btn-text); }
+#northInfo { word-break: normal; }
 .sheet-close { background: var(--accent); border-color: var(--accent); color: var(--btn-text); }
 .identity-sheet {
   position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,0.72);

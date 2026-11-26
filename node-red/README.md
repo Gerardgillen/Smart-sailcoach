@@ -43,11 +43,21 @@ The flow listens to the ESP32 gateway's topics on the Pi's Mosquitto:
 | `raw/boom` | `True boom angle` (boom quaternion) |
 | `gw/status` | `True boom angle` and `Store (InfluxDB)` (link health) |
 | `raw/gps` | `Speed over ground cal`, `GPS to map` and `Store (InfluxDB)` |
-| `raw/vane` | `Store (InfluxDB)` and `Map sensor data` (wind for the boat screen; set the bow offset in `WIND_OFFSET`) |
+| `raw/vane` | `Store (InfluxDB)`, `Fleet feed (Azure)` and `Map sensor data` (wind for the boat screen). All use `angle_deg`, which has the north calibration applied by the gateway |
+| `gw/ack` | `Gateway reply to screen` (the gateway's answer to **Set North**, shown on the display) |
 | `GPSSimData` | `GPS to map` and `Store (InfluxDB)` (simulator) |
 | `sailcoach/race/cmd` | `Race control` (race and session commands; also subscribed on the Azure broker) |
 
 `raw/accel` is not used yet.
+
+## Wind vane north calibration
+
+**Set North (0°)** in the boat display's settings sends
+`{"cmd":"vane_set_north"}` over `/ws/boat`. The `Gateway commands` function
+forwards it to the gateway on `gw/cmd`. The gateway saves its current vane
+reading as 0° in flash and replies on `gw/ack`, which `Gateway reply to screen`
+passes back to the display. Leave `WIND_OFFSET` in `Map sensor data` at 0; see
+the gateway README for the details.
 
 ## GPS map
 
@@ -126,7 +136,7 @@ Every point is tagged `device_id`, `session_id`, `boat_id` and `sailor`
 | --- | --- | --- | --- |
 | `attitude` | `heading_deg`, `heel_deg`, `pitch_deg`, `cal_acc` (int) | 5 Hz (mean of each 0.2 s; heading as a circular mean) | hull data is live |
 | `boom` | `boom_deg`, `tared` (bool) | 5 Hz | `boomOk` |
-| `wind` | `vane_deg` (-180..180, raw vane angle, circular mean) | 5 Hz | vane `valid` |
+| `wind` | `vane_deg` (-180..180, vane angle after the north calibration, circular mean) | 5 Hz | vane `valid` |
 | `gps` | `lat`, `lon`, `sog_kn`, `cog_deg`, `sats` (int), `hdop`; tag `source` = `gps` or `sim` | 1 Hz | fix is valid (the simulator only while the real GPS has had no fix for 10 s) |
 | `performance` | `speed_kn`, `avg_speed_kn`, `max_speed_kn`, `distance_nm`; tag `source` | 1 Hz | with each `gps` point that has a speed |
 | `health` | `wifi_rssi_dbm`, `hull_rssi_dbm`, `boom_rssi_dbm`, `hull_bad`, `boom_bad`, `hull_drops`, `boom_drops` (int), `hull_hz`, `boom_hz` | every 10 s | `gw/status` seen in the last 30 s |
