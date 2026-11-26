@@ -18,7 +18,12 @@
 //    raw/boom  {"qw".."qz","cal_acc","seq","uptime_ms"}
 //    raw/accel {"ax_g","ay_g","az_g","seq","uptime_ms"}
 //    q* = RV (compass) quaternion, g* = GRV (gyro-only) quaternion
+//    raw/vane  {"valid","raw","sensor_deg","north_raw","angle_deg","uptime_ms"}
 //    gw/status link health, every 2 s (retained, with Last Will)
+//
+//  MQTT topic subscribed:
+//    gw/cmd    {"cmd":"vane_set_north"} saves the vane's current raw angle
+//              as north (0°) in flash; the reply goes to gw/ack
 //
 //  Libraries: NimBLE-Arduino 2.x, PubSubClient
 // ─────────────────────────────────────────────────────────────────
@@ -30,6 +35,7 @@
 #include <cstring>
 #include <TinyGPSPlus.h>
 #include <Wire.h>
+#include <Preferences.h>
 
 // ── Wi-Fi credentials ────────────────────────────────────────────
 // SSIDs and passwords live in include/secrets.h, which git ignores.
@@ -64,6 +70,13 @@ bool vaneValid = false;
 uint32_t lastVaneReadMs = 0;
 bool vaneReadBackoff = false;
 
+// North (0°) calibration: the raw AS5600 count (0..4095) that means 0°.
+// Saved in flash (NVS) by the "Set North" button so it survives power cycles.
+Preferences prefs;
+const char *PREFS_NAMESPACE = "vane";
+const char *PREFS_NORTH_KEY = "north_raw";
+uint16_t vaneNorthRaw = 0;
+
 // ── GPS ───────────────────────────────────────────────────────────
 constexpr int GPS_RX_PIN = 16;
 constexpr int GPS_TX_PIN = 17;
@@ -84,7 +97,9 @@ const char *TOPIC_ACCEL       = "raw/accel";
 const char *TOPIC_STATUS      = "gw/status";
 const char *TOPIC_GPS         = "raw/gps";
 const char *TOPIC_VANE        = "raw/vane";
-const char *FW_VERSION        = "1.0.0";
+const char *TOPIC_CMD         = "gw/cmd";    // commands in (from Node-RED)
+const char *TOPIC_ACK         = "gw/ack";    // command replies out
+const char *FW_VERSION        = "1.1.0";
 
 // ── Timing ───────────────────────────────────────────────────────
 const uint32_t SCAN_TIME_MS       = 5000;  // one discovery scan
@@ -219,6 +234,29 @@ void readVane() {
   vaneSensorDeg = vaneRaw * (360.0f / 4096.0f);
   vaneValid = true;
   vaneReadBackoff = false;
+}
+
+// Wind angle after the north calibration: (raw - north + 360) % 360,
+// worked out in raw counts so it is exact.
+float vaneAngleDeg() {
+  uint16_t counts = (uint16_t)((vaneRaw + 4096 - vaneNorthRaw) & 0x0FFF);
+  return counts * (360.0f / 4096.0f);
+}
+
+void loadVaneNorth() {
+  prefs.begin(PREFS_NAMESPACE, false);  // read-write so a first boot does not log NOT_FOUND
+  vaneNorthRaw = prefs.getUShort(PREFS_NORTH_KEY, 0) & 0x0FFF;
+  prefs.end();
+  Serial.printf("[VANE] north offset loaded: raw %u (%.2f deg)\n", vaneNorthRaw,
+                vaneNorthRaw * (360.0f / 4096.0f));
+}
+
+bool saveVaneNorth(uint16_t raw) {
+  prefs.begin(PREFS_NAMESPACE, false);
+  bool ok = prefs.putUShort(PREFS_NORTH_KEY, raw & 0x0FFF) == sizeof(uint16_t);
+  prefs.end();
+  if (ok) vaneNorthRaw = raw & 0x0FFF;
+  return ok;
 }
 
 // ── Notification handling (runs in the NimBLE task) ─────────────
@@ -511,6 +549,7 @@ void manageNetwork() {
       if (mqtt.connect(MQTT_CLIENT_ID, MQTT_USER, MQTT_PASSWORD, TOPIC_STATUS, 1,
                        true, "{\"online\":false}")) {
         Serial.println("[MQTT] connected");
+        mqtt.subscribe(TOPIC_CMD, 1);
       } else {
         Serial.printf("[MQTT] connect failed, state=%d\n", mqtt.state());
       }
@@ -689,8 +728,10 @@ void publishVane() {
                  "{\"valid\":false,\"uptime_ms\":%lu}", (unsigned long)now);
   } else {
     n = snprintf(payload, sizeof(payload),
-                 "{\"valid\":true,\"raw\":%u,\"sensor_deg\":%.2f,\"uptime_ms\":%lu}",
-                 vaneRaw, vaneSensorDeg, (unsigned long)now);
+                 "{\"valid\":true,\"raw\":%u,\"sensor_deg\":%.2f,"
+                 "\"north_raw\":%u,\"angle_deg\":%.2f,\"uptime_ms\":%lu}",
+                 vaneRaw, vaneSensorDeg, vaneNorthRaw, vaneAngleDeg(),
+                 (unsigned long)now);
   }
   if (n <= 0 || static_cast<size_t>(n) >= sizeof(payload)) return;
 
@@ -778,10 +819,46 @@ void handleGps() {
 
 
 
+// ── Commands from Node-RED (gw/cmd) ──────────────────────────────
+// Runs inside mqtt.loop(), so it is on the main loop task like readVane().
+void onMqttMessage(char *topic, byte *payload, unsigned int len) {
+  if (strcmp(topic, TOPIC_CMD) != 0) return;
+  char body[128];
+  size_t n = len < sizeof(body) - 1 ? len : sizeof(body) - 1;
+  memcpy(body, payload, n);
+  body[n] = '\0';
+
+  // Accepts {"cmd":"vane_set_north",...} or the bare word vane_set_north
+  if (!strstr(body, "vane_set_north")) {
+    Serial.printf("[CMD] ignored: %s\n", body);
+    return;
+  }
+
+  char reply[160];
+  if (!vaneValid) {
+    snprintf(reply, sizeof(reply),
+             "{\"cmd\":\"vane_set_north\",\"ok\":false,\"reason\":\"vane not reading\","
+             "\"north_raw\":%u}", vaneNorthRaw);
+    Serial.println("[VANE] set north refused: no valid reading");
+  } else if (!saveVaneNorth(vaneRaw)) {
+    snprintf(reply, sizeof(reply),
+             "{\"cmd\":\"vane_set_north\",\"ok\":false,\"reason\":\"flash write failed\","
+             "\"north_raw\":%u}", vaneNorthRaw);
+    Serial.println("[VANE] set north failed: flash write");
+  } else {
+    snprintf(reply, sizeof(reply),
+             "{\"cmd\":\"vane_set_north\",\"ok\":true,\"north_raw\":%u,"
+             "\"north_deg\":%.2f}", vaneNorthRaw, vaneNorthRaw * (360.0f / 4096.0f));
+    Serial.printf("[VANE] north set to raw %u and saved\n", vaneNorthRaw);
+  }
+  mqtt.publish(TOPIC_ACK, reply);
+}
+
 // ── Arduino entry points ─────────────────────────────────────────
 void setup() {
   Serial.begin(115200);
   Wire.begin(VANE_SDA_PIN, VANE_SCL_PIN, 100000);
+  loadVaneNorth();
   WiFi.mode(WIFI_STA);
   String mac = WiFi.macAddress();
   mac.toLowerCase();
@@ -796,6 +873,7 @@ void setup() {
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
   mqtt.setBufferSize(768);
   mqtt.setSocketTimeout(3);     // don't block BLE handling for 15 s
+  mqtt.setCallback(onMqttMessage);
 
   NimBLEDevice::init("ESP32-Dual-Nicla-GW");
   NimBLEDevice::setPower(9);    // max TX power (dBm) – helps on the water

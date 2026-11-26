@@ -55,7 +55,8 @@
     wsInfo: $("wsInfo"), lastInfo: $("lastInfo"),
     btnIdentity: $("btnIdentity"), identitySheet: $("identitySheet"),
     deviceId: $("deviceId"), userName: $("userName"), identityError: $("identityError"),
-    btnIdentityCancel: $("btnIdentityCancel"), btnIdentityConfirm: $("btnIdentityConfirm")
+    btnIdentityCancel: $("btnIdentityCancel"), btnIdentityConfirm: $("btnIdentityConfirm"),
+    btnNorth: $("btnNorth"), northInfo: $("northInfo")
   };
 
   el.boatName.textContent = CFG.boatName;
@@ -216,6 +217,7 @@
   setInterval(tickTimer, 200);
 
   function onFrame(f) {
+    if (f && f.type === "ack") { onAck(f); return; }
     if (!f || f.type !== "frame") return;
     last = f; lastAt = Date.now();
     if (isNum(f.t)) clockOffset = f.t - Date.now();
@@ -334,6 +336,45 @@
     send({ Device: deviceId, User: userName });
     closeIdentity();
   });
+
+  /* ---------------- Set North (wind vane calibration) ----------------
+     First tap arms the button, a second tap within 4 s sends it, so a
+     stray touch cannot wipe the calibration. The ESP32 saves the vane's
+     current angle as 0° in flash and answers through Node-RED (onAck). */
+  var NORTH_LABEL = "Set North (0°)";
+  var northArmed = null, northWait = null;
+  function northReset() {
+    clearTimeout(northArmed); northArmed = null;
+    el.btnNorth.textContent = NORTH_LABEL;
+    el.btnNorth.classList.remove("armed");
+  }
+  el.btnNorth.addEventListener("click", function () {
+    if (!northArmed) {
+      el.btnNorth.textContent = "Tap again to save north";
+      el.btnNorth.classList.add("armed");
+      northArmed = setTimeout(northReset, 4000);
+      return;
+    }
+    northReset();
+    if (!CFG.demo && !(ws && ws.readyState === 1)) {
+      el.northInfo.textContent = "Not sent: no connection to Node-RED.";
+      return;
+    }
+    send({ cmd: "vane_set_north" });
+    el.northInfo.textContent = "Sent. Waiting for the gateway...";
+    clearTimeout(northWait);
+    northWait = setTimeout(function () {
+      el.northInfo.textContent = "No reply from the gateway. Check it is online and try again.";
+    }, 5000);
+  });
+  function onAck(a) {
+    if (a.cmd !== "vane_set_north") return;
+    clearTimeout(northWait);
+    el.northInfo.textContent = a.ok
+      ? "North saved on the gateway (vane raw " + a.north_raw + ")."
+      : "Not saved: " + (a.reason || "gateway error") + ".";
+  }
+
   document.addEventListener("contextmenu", function (e) { e.preventDefault(); });
 
   /* ---------------- Demo data (no Node-RED needed) ---------------- */
@@ -342,6 +383,10 @@
     hdg: 40, sog: 4.5, windDir: 0, lastT: Date.now(),
     command: function (c) {
       var r = demo.race, now = Date.now();
+      if (c.cmd === "vane_set_north") {
+        setTimeout(function () { onAck({ type: "ack", cmd: "vane_set_north", ok: true, north_raw: 0 }); }, 300);
+        return;
+      }
       if (c.cmd === "start" && r.state !== "racing") {
         Object.assign(r, { state: "racing", startAt: now, endAt: null, source: c.source, avg: 0, max: 0, dist: 0, sumT: 0 });
       } else if (c.cmd === "countdown") {
