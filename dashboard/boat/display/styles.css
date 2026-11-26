@@ -77,6 +77,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: non
 .pill i { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--stop); }
 .pill.ok i { background: var(--go); }
 .pill.ok { color: var(--text); }
+.pill b { font-weight: inherit; }
+.pill.ok.sub i { background: var(--warn, #f5a623); }
 .clock { font-variant-numeric: tabular-nums; font-weight: 700; min-width: 2.8rem; text-align: right; }
 .icon-btn { width: 2.2rem; height: 2.2rem; display: grid; place-items: center; color: var(--muted); }
 

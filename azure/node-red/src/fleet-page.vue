@@ -9,6 +9,13 @@
             <button type="button" class="cf-go" @click="startBoat('all')" :disabled="!liveCount">Start all</button>
             <button type="button" class="cf-stop" @click="stopBoat('all')" :disabled="!anyActive">Stop all</button>
             <span class="cf-quiet">Boats that are offline when you press a button do not get it.</span>
+            <span class="cf-wind">
+                <span class="cf-race-label">Wind from</span>
+                <input type="number" min="0" max="359" step="1" v-model="windInput" placeholder="°" @keyup.enter="setWind" />°
+                <button type="button" class="cf-go" @click="setWind" :disabled="!windValid">Set</button>
+                <button type="button" class="cf-plain" @click="clearWind" :disabled="!wind">Clear</button>
+                <span class="cf-quiet">{{ wind ? 'Boats use ' + wind.dir_deg + '° when their vane is not working' : 'Not set: boats use their vane' }}</span>
+            </span>
         </div>
 
         <div class="cf-bar">
@@ -103,10 +110,11 @@
 <script>
 export default {
     data() {
-        return { boats: [], events: [], error: "", nowMs: Date.now(), countdowns: [10, 30, 60, 180, 300], countdownS: 10 };
+        return { boats: [], events: [], error: "", nowMs: Date.now(), countdowns: [10, 30, 60, 180, 300], countdownS: 10, wind: null, windInput: "" };
     },
     computed: {
         liveCount() { return this.boats.filter(b => b.link === "ok" || b.link === "late").length; },
+        windValid() { const d = Number(this.windInput); return this.windInput !== "" && Number.isFinite(d) && d >= 0 && d < 360; },
         anyActive() { return this.boats.some(b => this.reachable(b) && (b.race_state === "countdown" || b.session_state === "running")); },
         countdownLabel() { const s = this.countdownS; return s < 60 ? s + " s" : (s / 60) + " min"; },
         hasPositions() { return this.boats.some(b => Number.isFinite(b.lat) && Number.isFinite(b.lon)); }
@@ -172,6 +180,11 @@ export default {
             const s = Math.max(0, Math.ceil((gunAt - this.nowMs) / 1000));
             return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
         },
+        setWind() {
+            if (!this.windValid) return;
+            this.send({ topic: "fleet/wind", payload: { dir_deg: Number(this.windInput) } });
+        },
+        clearWind() { this.send({ topic: "fleet/wind", payload: { dir_deg: null } }); this.windInput = ""; },
         reachable(b) { return b.link === "ok" || b.link === "late"; },
         startBoat(boat) {
             const s = this.countdownS;
@@ -199,6 +212,7 @@ export default {
             if (e.type.indexOf("coach_") === 0) {
                 const to = e.boat === "all" ? "all boats" : e.boat;
                 if (e.type === "coach_countdown") return "sent a " + e.seconds + " s countdown to " + to;
+                if (e.type === "coach_wind") return e.dir_deg === null ? "cleared the typed-in wind" : "set the wind to " + e.dir_deg + "°";
                 return "sent " + e.type.slice(6) + " to " + to;
             }
             return e.type;
@@ -234,6 +248,7 @@ export default {
                 this.boats = Array.isArray(p.boats) ? p.boats : [];
                 this.events = Array.isArray(p.events) ? p.events : [];
                 if (Array.isArray(p.countdowns) && p.countdowns.length) this.countdowns = p.countdowns;
+                this.wind = p.wind || null;
                 this.drawFleet();
             } else if (p.type === "trails") {
                 const m = this.m;
@@ -303,6 +318,9 @@ export default {
 .cf { font: 14px/1.35 system-ui, sans-serif; color: #102a43; }
 .cf-race { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; padding: 8px 10px; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; }
 .cf-race-label { font-weight: 700; }
+.cf-wind { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.cf-wind input { width: 64px; font: 600 13px/1 system-ui, sans-serif; padding: 7px 6px; border-radius: 6px; border: 1px solid #9aa5b1; }
+.cf-race .cf-plain { background: #fff; color: #102a43; border: 1px solid #9aa5b1; }
 .cf-race select { font: 600 13px/1 system-ui, sans-serif; padding: 7px 8px; border-radius: 6px; border: 1px solid #9aa5b1; background: #fff; color: #102a43; }
 .cf-race button, .cf-small { font: 700 13px/1 system-ui, sans-serif; padding: 8px 14px; border-radius: 6px; border: none; color: #fff; cursor: pointer; }
 .cf-small { padding: 5px 10px; font-size: 12px; }

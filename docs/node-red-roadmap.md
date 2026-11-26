@@ -126,13 +126,18 @@ Topics stay under `sailcoach/` (not the PDF's `fleet/`).
   Node-RED (npm install on a small VM, login required) with the Fleet page (map
   with every boat and trail, a card per boat, health, events), and
   `tools/fleet-sim` for fake boats 2 to 4. Setup in `azure/README.md`.
-- **Azure phase 3 (done in this PR): start / stop from the coach.** Start
+- **Azure phase 3 (done, PR #7): start / stop from the coach.** Start
   all / Stop all and per-boat buttons on the Fleet page, with a countdown
   (10 s default, up to 5 min). The Pi's `Race control` handles `countdown`
   and fires the gun itself; the coach sends the gun time so boats start
   together. The fleet simulator obeys the same commands.
-- Azure phase 4: the coach asks a boat for its session list and summaries
-  (`sailcoach/<DEVICE_ID>/request` and `.../response/<req_id>`).
+- **Azure phase 4 (done in this PR): past sessions on request.** The coach's
+  Sessions page asks a boat (`sailcoach/<DEVICE_ID>/request`, answer on
+  `.../response/<req_id>`); the Pi reads `session_summary` and `summary_10s`
+  from its InfluxDB. Postgres is not used yet. Also added for the prototype
+  demo: the coach can type in the wind direction (`sailcoach/wind`, used when
+  the vane is down), and the boat screen uses the GPS simulator when the real
+  GPS has no fix.
 - Azure phase 5: the coach enters the sailor list; sailors pick their name on
   the boat screen; each Pi stores it in its Postgres.
 - Azure phase 6: one broker login per unit, access rules, TLS on 8883.

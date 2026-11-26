@@ -8,6 +8,8 @@
 //   sailcoach/+/event       session_start / session_stop / countdown as they happen
 //   sailcoach/+/race/state  retained race state (idle / countdown / racing / finished)
 //   topic "fleet/tick"      the 1 s inject: send the fleet to the page
+//   sailcoach/wind          retained: the wind direction the coach typed in
+//   topic "fleet/wind"      the page's wind box: { dir_deg: 0..359 } or { dir_deg: null } to clear
 //   topic "fleet/cmd"       a start / stop button on the page:
 //                           { cmd: "countdown" | "start" | "stop", boat: "all" | <unit>, seconds }
 //   topic "fleet/sync"      the page asks for everything (page load)
@@ -20,6 +22,8 @@
 //   so a boat that is offline when it is sent never gets it later):
 //   { cmd, boat, seconds, start_at, source: "coach", t }
 //   start_at is this server's gun time, so all boats fire together.
+//   And sailcoach/wind (retained) {dir_deg, t, by:"coach"}: each boat's screen
+//   uses it when its wind vane is not working.
 //
 // A boat appears on its first message, so nothing is hard-coded for 4 boats.
 // Data age is measured from when THIS server received the message, so a
@@ -69,6 +73,23 @@ function trailsOut() {
 
 // sailcoach/<unit>/<kind>
 const parts = topic.split("/");
+if (topic === "sailcoach/wind") {
+    st.wind = p && typeof p === "object" && Number.isFinite(p.dir_deg) ? { dir_deg: p.dir_deg, t: p.t || null } : null;
+    context.set("st", st);
+    return null;
+}
+if (topic === "fleet/wind") {
+    const d = p ? Number(p.dir_deg) : NaN;
+    const clear = !p || p.dir_deg === null || p.dir_deg === "";
+    if (!clear && !Number.isFinite(d)) return null;
+    const out = clear ? { dir_deg: null, t: now, by: "coach" }
+                      : { dir_deg: Math.round(((d % 360) + 360) % 360), t: now, by: "coach" };
+    st.wind = clear ? null : { dir_deg: out.dir_deg, t: now };
+    st.events.unshift({ unit: "coach", type: "coach_wind", dir_deg: out.dir_deg, ts: new Date(now).toISOString() });
+    st.events = st.events.slice(0, MAX_EVENTS);
+    context.set("st", st);
+    return [null, { topic: "sailcoach/wind", payload: out, qos: 1, retain: true }];
+}
 if (parts[0] === "sailcoach" && parts.length >= 3 && p && typeof p === "object") {
     const unit = parts[1];
     const kind = parts.slice(2).join("/");
@@ -192,4 +213,4 @@ const boats = Object.keys(st.boats).sort().map(u => {
 context.set("st", st);
 const online = boats.filter(b => b.link === "ok" || b.link === "late").length;
 node.status({ fill: online ? "green" : "grey", shape: "dot", text: online + " of " + boats.length + " boats live" });
-return [{ payload: { type: "fleet", now, boats, events: st.events, countdowns: COUNTDOWN_S } }, null];
+return [{ payload: { type: "fleet", now, boats, events: st.events, countdowns: COUNTDOWN_S, wind: st.wind || null } }, null];

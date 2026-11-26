@@ -192,6 +192,11 @@
     // Status pills
     setPill(el.pillGps, st.gps && isNum(st.speedAge) && st.speedAge <= CFG.staleAfter);
     setPill(el.pillWind, isNum(st.windAge) && st.windAge <= CFG.staleAfter);
+    // Say when the speed is from the GPS simulator, or the wind was typed in by the coach
+    el.pillGps.lastChild.textContent = st.gpsSource === "sim" ? "GPS SIM" : "GPS";
+    el.pillGps.classList.toggle("sub", st.gpsSource === "sim");
+    el.pillWind.lastChild.textContent = st.windSource === "manual" ? "WIND SET" : "WIND";
+    el.pillWind.classList.toggle("sub", st.windSource === "manual");
   }
 
   // Race clock runs smoothly on the screen between frames

@@ -109,7 +109,7 @@ Shore command examples:
 | WIND ANGLE + tack | Vane angle from the bow. Wind from the right = STBD TACK |
 | POINT OF SAIL | Under 30° IN IRONS (red), 30–50 close-hauled, 50–75 close reach, 75–110 beam reach, 110–150 broad reach, over 150 running |
 | Orange wedge | No-go zone around the wind (change with `noGoHalfAngle` in `config.js`) |
-| Pills (top bar) | LINK = Node-RED frames arriving, GPS = fresh speed with a fix, WIND = fresh vane data |
+| Pills (top bar) | LINK = Node-RED frames arriving, GPS = fresh speed with a fix (**GPS SIM**, amber dot, when the speed comes from the GPS simulator), WIND = fresh vane data (**WIND SET**, amber dot, when it is the wind direction the coach typed in) |
 
 A value goes faded if it hasn't been updated for 5 seconds (`staleAfter`). The whole screen dims if Node-RED stops sending.
 

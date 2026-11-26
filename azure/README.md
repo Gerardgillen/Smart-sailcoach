@@ -19,6 +19,8 @@ Pi (unit01..04) ──MQTT──► Azure Mosquitto (container) ◄──MQTT─
 | `node-red/coach-flow.json` | The flow to import. **Generated**: edit `node-red/src/`, then run `node azure/tools/build-coach-flow.js` |
 | `node-red/src/fleet-state.js` | `Fleet state` function: keeps the latest live, status, session and trail per boat |
 | `node-red/src/fleet-page.vue` | `Fleet page` template: the map, the boat cards and the event list |
+| `node-red/src/sessions.js` | `Sessions` function: sends a boat's session requests and keeps its answers |
+| `node-red/src/sessions-page.vue` | `Sessions page` template: the session list and charts |
 | `node-red/settings.js` | Node-RED settings: logins from environment variables, refuses to start without one |
 | `node-red/coach.env.example` | The login and secret, copied to `~/.node-red/coach.env` on the VM |
 | `node-red/coach-nodered.service` | systemd service, so Node-RED runs all the time and starts on boot |
@@ -58,6 +60,29 @@ Pi (unit01..04) ──MQTT──► Azure Mosquitto (container) ◄──MQTT─
   - Commands are not retained: a boat that is offline when you press a
     button never gets it, and its buttons are greyed out.
   - Stop is the same as the boat's own HOLD STOP: it ends the session.
+- **Wind from** (top bar): type the direction the wind comes from (0 to 359°)
+  and press **Set**. Every boat's screen uses it while its wind vane is not
+  working, and shows **WIND SET**; a working vane always wins. It is sent
+  retained on `sailcoach/wind`, so a boat that comes online later gets it.
+  **Clear** removes it.
+
+## The Sessions page
+
+`http://<vm>:1880/dashboard/sessions` (or the menu, top left). The data stays
+on each boat; this page asks for it.
+
+- Pick a boat and press **Get sessions**. The boat answers with its finished
+  sessions (newest first): start time, length, distance, average and top
+  speed, average and largest heel, and sailor. A session that is running now
+  is mentioned above the table.
+- **View** asks the boat for that session's 10-second data and draws speed,
+  heel and boom against time. **Download CSV** saves those points.
+- Answers are kept on the VM until Node-RED restarts, so switching boats or
+  reloading shows the last answer at once; **Get sessions** asks again.
+- A boat that is offline cannot answer: after 20 s the page says so.
+- On the Pi this needs the new flow and an InfluxDB token that can read
+  `dinghy_summary` (see "Session requests from the coach" in
+  `node-red/README.md`).
 
 A boat appears on its first message, so nothing is set up per boat. Data age
 is measured from when the VM received the message, so a Pi with a wrong clock
@@ -153,6 +178,8 @@ Expected:
 - Unplug the real Pi's network: its card goes Late, then Lost, and within
   about 45 s Offline, while the others stay Live.
 - Ctrl+C on the simulator: its three boats go Offline at once.
+- On the Sessions page, each fake boat answers with three made-up past
+  sessions and their charts, plus any session you stop with the buttons.
 - The fake boats obey the start and stop buttons like a real Pi. Press
   **Stop all**, then **Start all** with a 10 s countdown: every card shows
   **Gun in**, then they all go to Session running at the same moment, with
