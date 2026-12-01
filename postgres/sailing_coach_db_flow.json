@@ -1,0 +1,201 @@
+[
+    {
+        "id": "b57a30db456a0247",
+        "type": "tab",
+        "label": "Sailing_Coach_DB",
+        "disabled": false,
+        "info": "Answers sailcoach/db/users and sailcoach/db/history requests from the Postgres database (see postgres/README.md). Sessions and summaries are written by the main flow.",
+        "env": []
+    },
+    {
+        "id": "b57a30db456a0250",
+        "type": "comment",
+        "z": "b57a30db456a0247",
+        "name": "Requests to the Postgres database: sailcoach/db/<users|history>/request -> sailcoach/db/<type>/response/<req_id>",
+        "info": "",
+        "x": 420,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "b6902feac90e300e",
+        "type": "mqtt in",
+        "z": "b57a30db456a0247",
+        "name": "DB requests",
+        "topic": "sailcoach/db/+/request",
+        "qos": "0",
+        "datatype": "auto-detect",
+        "broker": "253c0c36317957cf",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 150,
+        "y": 120,
+        "wires": [
+            [
+                "b4f379ad40d0b5ae"
+            ]
+        ]
+    },
+    {
+        "id": "b4f379ad40d0b5ae",
+        "type": "function",
+        "z": "b57a30db456a0247",
+        "name": "DB request",
+        "func": "// ================================================================\n// DB REQUEST - questions for the Postgres database, over MQTT\n// ================================================================\n// In (Pi broker, not retained): sailcoach/db/<type>/request\n//   users:    {\"req_id\":\"a1\"}\n//             -> every sailor / coach, by name\n//   history:  {\"req_id\":\"a1\", \"device_id\":\"unit01\", \"user_id\":2, \"days\":90}\n//             -> finished sessions, newest first, with sailor, boat and summary\n//             (device_id, user_id and days are optional filters)\n// The answer goes to sailcoach/db/<type>/response/<req_id>\n// (or sailcoach/db/<type>/response when no req_id is sent).\n// Sessions and summaries are written by the main flow (Store node) at\n// START / STOP, so there are no write requests here.\n\nconst type = String(msg.topic || \"\").split(\"/\")[2];\nlet p = msg.payload;\nif (typeof p === \"string\") { try { p = JSON.parse(p || \"{}\"); } catch (e) { p = {}; } }\nif (!p || typeof p !== \"object\") p = {};\nconst reqId = String(p.req_id || \"\").replace(/[^A-Za-z0-9_-]/g, \"\").slice(0, 40);\nmsg.req = { type, req_id: reqId };\n\nif (type === \"users\") {\n    msg.query = \"SELECT user_id, full_name, role FROM users ORDER BY full_name\";\n    msg.params = [];\n} else if (type === \"history\") {\n    const days = Math.min(3650, Math.max(1, Math.round(Number(p.days) || 3650)));\n    const userId = Number.isInteger(Number(p.user_id)) && p.user_id !== undefined && p.user_id !== null ? Number(p.user_id) : null;\n    const device = typeof p.device_id === \"string\" && /^[A-Za-z0-9_-]{1,40}$/.test(p.device_id) ? p.device_id : null;\n    // LEFT JOINs: a session with no sailor, boat or summary yet is still listed\n    msg.query = `SELECT s.session_id, s.device_id, s.user_id, u.full_name, b.boat_name, d.device_name,\n       s.session_label, s.started_at, s.ended_at,\n       ss.duration_s, ss.distance_nm, ss.avg_speed_knots, ss.top_speed_knots,\n       ss.avg_heel_deg, ss.max_heel_deg, ss.avg_pitch_deg, ss.avg_heading_deg,\n       ss.avg_boom_angle_deg, ss.avg_wind_angle_deg\n  FROM sessions s\n  LEFT JOIN users u ON u.user_id = s.user_id\n  LEFT JOIN boats b ON b.boat_id = s.boat_id\n  LEFT JOIN devices d ON d.device_id = s.device_id\n  LEFT JOIN session_summaries ss ON ss.session_id = s.session_id\n WHERE s.ended_at IS NOT NULL\n   AND s.started_at > (now() AT TIME ZONE 'UTC') - make_interval(days => $1)\n   AND ($2::varchar IS NULL OR s.device_id = $2)\n   AND ($3::integer IS NULL OR s.user_id = $3)\n ORDER BY s.started_at DESC\n LIMIT 200`;\n    msg.params = [days, device, userId];\n} else {\n    return [null, { topic: \"sailcoach/db/\" + (type || \"unknown\") + \"/response\" + (reqId ? \"/\" + reqId : \"\"),\n                    payload: { req_id: reqId || null, ok: false, error: \"unknown request type\" } }];\n}\nnode.status({ fill: \"blue\", shape: \"dot\", text: type + (reqId ? \" \" + reqId : \"\") });\nreturn [msg, null];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 340,
+        "y": 120,
+        "wires": [
+            [
+                "39c75ed58e31b1db"
+            ],
+            [
+                "8d3e8918d3e61086"
+            ]
+        ]
+    },
+    {
+        "id": "39c75ed58e31b1db",
+        "type": "postgresql",
+        "z": "b57a30db456a0247",
+        "name": "Query Postgres",
+        "query": "",
+        "postgreSQLConfig": "ec0c01e61cd9e102",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1,
+        "x": 550,
+        "y": 120,
+        "wires": [
+            [
+                "676045b885d29e8a"
+            ]
+        ]
+    },
+    {
+        "id": "b57a30db456a0251",
+        "type": "catch",
+        "z": "b57a30db456a0247",
+        "name": "query failed",
+        "scope": [
+            "39c75ed58e31b1db"
+        ],
+        "uncaught": false,
+        "x": 550,
+        "y": 180,
+        "wires": [
+            [
+                "676045b885d29e8a"
+            ]
+        ]
+    },
+    {
+        "id": "676045b885d29e8a",
+        "type": "function",
+        "z": "b57a30db456a0247",
+        "name": "DB response",
+        "func": "// ================================================================\n// DB RESPONSE - the answer, or the error if Postgres failed\n// ================================================================\n// {req_id, ok:true, type, rows:[...]}   or   {req_id, ok:false, type, error}\n// Times are UTC, as stored.\nconst req = msg.req || {};\nif (!req.type) return null;\nconst out = { req_id: req.req_id || null, ok: !msg.error, type: req.type, t: Date.now() };\nif (msg.error) out.error = String(msg.error.message || msg.error).slice(0, 200);\nelse out.rows = Array.isArray(msg.payload) ? msg.payload : [];\nnode.status({ fill: out.ok ? \"green\" : \"red\", shape: \"dot\",\n              text: req.type + (out.ok ? \" (\" + out.rows.length + \")\" : \" failed\") });\nreturn { topic: \"sailcoach/db/\" + req.type + \"/response\" + (req.req_id ? \"/\" + req.req_id : \"\"),\n         qos: 0, retain: false, payload: out };\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 750,
+        "y": 120,
+        "wires": [
+            [
+                "8d3e8918d3e61086"
+            ]
+        ]
+    },
+    {
+        "id": "8d3e8918d3e61086",
+        "type": "mqtt out",
+        "z": "b57a30db456a0247",
+        "name": "DB answers",
+        "topic": "",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "253c0c36317957cf",
+        "x": 950,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "253c0c36317957cf",
+        "type": "mqtt-broker",
+        "name": "Mosquitto (RPi)",
+        "broker": "mosquitto",
+        "port": "1883",
+        "clientid": "nodered-sailcoach",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": "5",
+        "keepalive": "60",
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "sailcoach/server/nodered",
+        "birthQos": "1",
+        "birthRetain": "true",
+        "birthPayload": "{\"online\":true}",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closeRetain": "false",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "sailcoach/server/nodered",
+        "willQos": "1",
+        "willRetain": "true",
+        "willPayload": "{\"online\":false}",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "ec0c01e61cd9e102",
+        "type": "postgreSQLConfig",
+        "name": "smart_sailing_coach",
+        "host": "postgres",
+        "hostFieldType": "str",
+        "port": 5432,
+        "portFieldType": "num",
+        "database": "smart_sailing_coach",
+        "databaseFieldType": "str",
+        "ssl": "false",
+        "sslFieldType": "bool",
+        "applicationName": "",
+        "applicationNameType": "str",
+        "max": 10,
+        "maxFieldType": "num",
+        "idle": 1000,
+        "idleFieldType": "num",
+        "connectionTimeout": 10000,
+        "connectionTimeoutFieldType": "num",
+        "userFieldType": "cred",
+        "userEnv": "",
+        "passwordFieldType": "cred",
+        "passwordEnv": ""
+    },
+    {
+        "id": "58801ae9d867f31e",
+        "type": "global-config",
+        "env": [],
+        "modules": {
+            "node-red-contrib-postgresql": "0.16.2"
+        }
+    }
+]

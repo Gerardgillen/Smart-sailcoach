@@ -15,9 +15,10 @@ It is the complete export and includes:
 - MQTT and WebSocket inputs/outputs
 - InfluxDB output and race-state processing
 
-The flow expects Node-RED Dashboard 2 (`@flowfuse/node-red-dashboard`) and
-`node-red-contrib-influxdb`. The required versions are recorded in the
-flow's `global-config` node.
+The flow expects Node-RED Dashboard 2 (`@flowfuse/node-red-dashboard`),
+`node-red-contrib-influxdb` and `node-red-contrib-postgresql` (install all
+three in the palette before importing, or the flow will not start). The
+required versions are recorded in the flow's `global-config` node.
 
 ## Configuration before deployment
 
@@ -208,22 +209,41 @@ Setup on each Pi (once, after importing):
    broker node uses it for its client ID (`sailcoach-<DEVICE_ID>`) and its
    Last Will topic, so two Pis never knock each other off the broker.
 
+### Sessions in Postgres
+
+`Store (InfluxDB)` output 3 goes to `Sessions to Postgres`: at START it calls
+`start_session()` (adds the session, and the device if it is new), and at STOP
+`end_session()` (sets `ended_at` and saves the summary: duration, distance,
+avg/top speed, avg/max heel, avg pitch, avg heading (circular mean), avg boom
+angle and avg wind angle off the bow, both either side). The functions are in
+`postgres/schema.sql`, so load that schema first. If Postgres is down the
+session still logs to InfluxDB; `Postgres save failed` shows a warning in the
+debug panel and that session is missing from the coach's list.
+
+The Postgres config node (`smart_sailing_coach`, host `postgres`) is shared
+with `postgres/sailing_coach_db_flow.json`. Enter the database user and
+password in it after importing; they are not in the flow file.
+
 ### Session requests from the coach (Azure phase 4)
 
 The coach's **Sessions** page asks one boat for its past sessions; the data
 stays on the Pi until asked. `Coach requests (Azure)` takes
-`sailcoach/<DEVICE_ID>/request`, `Session request` turns it into a Flux query
-on `dinghy_summary`, `Read summaries` (an `influxdb in` node on
-`Smart_Boat_Influx`) runs it, and `Session response` answers on
-`sailcoach/<DEVICE_ID>/response/<req_id>` (not retained).
+`sailcoach/<DEVICE_ID>/request`. For the list of sessions, `Session request`
+reads Postgres (`Read sessions (Postgres)`, tables `sessions` and
+`session_summaries`, see `postgres/README.md`). For one session's charts it
+builds a Flux query on `dinghy_summary` that `Read summaries` (an `influxdb in`
+node on `Smart_Boat_Influx`) runs. `Session response` answers on
+`sailcoach/<DEVICE_ID>/response/<req_id>` (not retained). Set `LIST_FROM =
+"influx"` at the top of `Session request` to read the list from InfluxDB's
+`session_summary` instead, on a Pi without Postgres.
 
 | Request | Answer |
 | --- | --- |
-| `{"req_id":"k3x9","type":"sessions","days":365}` | `sessions`: up to 100 finished sessions from `session_summary`, newest first (`session_id`, `started_at`, `ended_at`, `duration_s`, `distance_nm`, avg/max speed, avg/max heel, `boat_id`, `sailor`), plus `running` if a session is on now |
+| `{"req_id":"k3x9","type":"sessions","days":365}` | `sessions`: up to 100 finished sessions from Postgres, newest first (`session_id`, `started_at`, `ended_at`, `duration_s`, `distance_nm`, avg/max speed, avg/max heel, avg pitch, avg heading, avg boom, avg wind angle, `boat_id` (the boat's name), `sailor`, `label`), plus `running` if a session is on now |
 | `{"req_id":"k3x9","type":"session","session_id":"...","from":<ms>,"to":<ms>}` | `fields` and `points`: that session's `summary_10s` rows (speed, top speed, heel, pitch, boom, heading every 10 s), up to 2000 |
 
-A failed query answers `{"ok":false,"error":"InfluxDB: ..."}`, which the coach
-page shows. **The InfluxDB token in `Smart_Boat_Influx` needs read access to
+A failed query answers `{"ok":false,"error":"Postgres: ..."}` or
+`{"ok":false,"error":"InfluxDB: ..."}`, which the coach page shows. **The InfluxDB token in `Smart_Boat_Influx` needs read access to
 `dinghy_summary`**, not only write: in InfluxDB, Load Data > API Tokens, edit
 the `nodered-dinghy` token (or make a new one with read and write on both
 buckets, and paste it into the config node).
