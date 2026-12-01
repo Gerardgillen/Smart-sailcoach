@@ -1,0 +1,777 @@
+[
+    {
+        "id": "b57a30db456a0247",
+        "type": "tab",
+        "label": "Sailing_Coach_DB",
+        "disabled": false,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "b6902feac90e300e",
+        "type": "mqtt in",
+        "z": "b57a30db456a0247",
+        "name": "",
+        "topic": "sailing/users/request",
+        "qos": "2",
+        "datatype": "auto-detect",
+        "broker": "3791aa266c3f7246",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 130,
+        "y": 160,
+        "wires": [
+            [
+                "b4f379ad40d0b5ae"
+            ]
+        ]
+    },
+    {
+        "id": "b4f379ad40d0b5ae",
+        "type": "function",
+        "z": "b57a30db456a0247",
+        "name": "Get users",
+        "func": "\nmsg.query = `\nSELECT user_id, full_name\nFROM users\nORDER BY full_name;\n`;\n\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 320,
+        "y": 160,
+        "wires": [
+            [
+                "39c75ed58e31b1db"
+            ]
+        ]
+    },
+    {
+        "id": "39c75ed58e31b1db",
+        "type": "postgresql",
+        "z": "b57a30db456a0247",
+        "name": "",
+        "query": "SELECT * FROM ;",
+        "postgreSQLConfig": "ec0c01e61cd9e102",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1,
+        "x": 110,
+        "y": 240,
+        "wires": [
+            [
+                "676045b885d29e8a"
+            ]
+        ]
+    },
+    {
+        "id": "676045b885d29e8a",
+        "type": "function",
+        "z": "b57a30db456a0247",
+        "name": "Format users",
+        "func": "\nmsg.payload = JSON.stringify(msg.payload);\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 290,
+        "y": 240,
+        "wires": [
+            [
+                "8d3e8918d3e61086",
+                "9ea9be21bd45f889"
+            ]
+        ]
+    },
+    {
+        "id": "8d3e8918d3e61086",
+        "type": "mqtt out",
+        "z": "b57a30db456a0247",
+        "name": "",
+        "topic": "sailing/users/response",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "3791aa266c3f7246",
+        "x": 160,
+        "y": 400,
+        "wires": []
+    },
+    {
+        "id": "9ea9be21bd45f889",
+        "type": "debug",
+        "z": "b57a30db456a0247",
+        "name": "debug 4",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 160,
+        "y": 360,
+        "wires": []
+    },
+    {
+        "id": "fe97191ab3c9b202",
+        "type": "inject",
+        "z": "b57a30db456a0247",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 140,
+        "y": 100,
+        "wires": [
+            [
+                "b4f379ad40d0b5ae"
+            ]
+        ]
+    },
+    {
+        "id": "fdbe46f13ee9ae89",
+        "type": "inject",
+        "z": "b57a30db456a0247",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 440,
+        "y": 360,
+        "wires": [
+            [
+                "6749ce0b931ca0b3"
+            ]
+        ]
+    },
+    {
+        "id": "cc237cd70873d4f0",
+        "type": "debug",
+        "z": "b57a30db456a0247",
+        "name": "debug 5",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 420,
+        "y": 540,
+        "wires": []
+    },
+    {
+        "id": "6749ce0b931ca0b3",
+        "type": "function",
+        "z": "b57a30db456a0247",
+        "name": "Test database",
+        "func": "\nmsg.query = `\nSELECT user_id, full_name\nFROM users\nORDER BY full_name;\n`;\n\nreturn msg;\n\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 460,
+        "y": 420,
+        "wires": [
+            [
+                "1ad87d569a3ba926",
+                "80407834fcaf9f4d"
+            ]
+        ]
+    },
+    {
+        "id": "1ad87d569a3ba926",
+        "type": "postgresql",
+        "z": "b57a30db456a0247",
+        "name": "",
+        "query": "SELECT * FROM ;",
+        "postgreSQLConfig": "ec0c01e61cd9e102",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1,
+        "x": 430,
+        "y": 480,
+        "wires": [
+            [
+                "cc237cd70873d4f0"
+            ]
+        ]
+    },
+    {
+        "id": "80407834fcaf9f4d",
+        "type": "debug",
+        "z": "b57a30db456a0247",
+        "name": "debug 6",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "object",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 600,
+        "y": 480,
+        "wires": []
+    },
+    {
+        "id": "d5f9238d549e9cb9",
+        "type": "function",
+        "z": "b57a30db456a0247",
+        "name": "Start session",
+        "func": "let data = msg.payload;\n\nmsg.query = `\n    INSERT INTO sessions\n    (user_id, boat_id, device_id, started_at)\n    VALUES ($1, $2, $3, CURRENT_TIMESTAMP)\n    ON CONFLICT (device_id)\n    WHERE ended_at IS NULL\n    DO NOTHING\n    RETURNING session_id, user_id, boat_id,\n              device_id, started_at;\n`;\n\nmsg.params = [\n    data.user_id,\n    data.boat_id,\n    data.device_id\n];\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 370,
+        "y": 680,
+        "wires": [
+            [
+                "4a3ea74245024b3c"
+            ]
+        ]
+    },
+    {
+        "id": "f2140276fb09c5ce",
+        "type": "function",
+        "z": "b57a30db456a0247",
+        "name": "Format session response",
+        "func": "msg.topic = \"sailing/session/start/response\";\n\nif (msg.payload.length === 0) {\n    msg.payload = JSON.stringify({\n        error: \"Device already has an active session\"\n    });\n} else {\n    msg.payload = JSON.stringify(msg.payload[0]);\n}\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 170,
+        "y": 800,
+        "wires": [
+            [
+                "9ece0f4ac175f9b7",
+                "5c9d18572979043f"
+            ]
+        ]
+    },
+    {
+        "id": "7157b352c7c14d64",
+        "type": "mqtt in",
+        "z": "b57a30db456a0247",
+        "name": "Start session request",
+        "topic": "sailing/session/start",
+        "qos": "0",
+        "datatype": "json",
+        "broker": "3791aa266c3f7246",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 140,
+        "y": 680,
+        "wires": [
+            [
+                "d5f9238d549e9cb9"
+            ]
+        ]
+    },
+    {
+        "id": "5c9d18572979043f",
+        "type": "mqtt out",
+        "z": "b57a30db456a0247",
+        "name": "Session start response",
+        "topic": "sailing/session/start/response",
+        "qos": "0",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "3791aa266c3f7246",
+        "x": 340,
+        "y": 880,
+        "wires": []
+    },
+    {
+        "id": "4a3ea74245024b3c",
+        "type": "postgresql",
+        "z": "b57a30db456a0247",
+        "name": "",
+        "query": "SELECT * FROM ;",
+        "postgreSQLConfig": "ec0c01e61cd9e102",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1,
+        "x": 110,
+        "y": 740,
+        "wires": [
+            [
+                "f2140276fb09c5ce"
+            ]
+        ]
+    },
+    {
+        "id": "9ece0f4ac175f9b7",
+        "type": "debug",
+        "z": "b57a30db456a0247",
+        "name": "debug 7",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 380,
+        "y": 760,
+        "wires": []
+    },
+    {
+        "id": "7bad4fc407037534",
+        "type": "mqtt in",
+        "z": "b57a30db456a0247",
+        "name": "End session request",
+        "topic": "sailing/session/end",
+        "qos": "0",
+        "datatype": "json",
+        "broker": "3791aa266c3f7246",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 530,
+        "y": 80,
+        "wires": [
+            [
+                "3f09a2a941220b01"
+            ]
+        ]
+    },
+    {
+        "id": "0e53f95d4f2b8195",
+        "type": "mqtt out",
+        "z": "b57a30db456a0247",
+        "name": "Session end responce",
+        "topic": "sailing/session/end/response",
+        "qos": "0",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "3791aa266c3f7246",
+        "x": 800,
+        "y": 320,
+        "wires": []
+    },
+    {
+        "id": "3f09a2a941220b01",
+        "type": "function",
+        "z": "b57a30db456a0247",
+        "name": "End session",
+        "func": "let data = msg.payload;\n\nmsg.query = `\n    UPDATE sessions\n    SET ended_at = CURRENT_TIMESTAMP\n    WHERE session_id = $1\n    AND ended_at IS NULL\n    RETURNING session_id, user_id, boat_id,\n              device_id, started_at, ended_at;\n`;\n\nmsg.params = [data.session_id];\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 730,
+        "y": 80,
+        "wires": [
+            [
+                "936aa0be83688687"
+            ]
+        ]
+    },
+    {
+        "id": "3bd5bd9d76f89845",
+        "type": "function",
+        "z": "b57a30db456a0247",
+        "name": "Format end response",
+        "func": "msg.topic = \"sailing/session/end/response\";\n\nif (msg.payload.length === 0) {\n    msg.payload = JSON.stringify({\n        error: \"Session not found or already ended\"\n    });\n} else {\n    msg.payload = JSON.stringify(msg.payload[0]);\n}\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 800,
+        "y": 200,
+        "wires": [
+            [
+                "0e53f95d4f2b8195",
+                "95f8091d954196e8"
+            ]
+        ]
+    },
+    {
+        "id": "936aa0be83688687",
+        "type": "postgresql",
+        "z": "b57a30db456a0247",
+        "name": "",
+        "query": "SELECT * FROM ;",
+        "postgreSQLConfig": "ec0c01e61cd9e102",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1,
+        "x": 570,
+        "y": 200,
+        "wires": [
+            [
+                "3bd5bd9d76f89845"
+            ]
+        ]
+    },
+    {
+        "id": "95f8091d954196e8",
+        "type": "debug",
+        "z": "b57a30db456a0247",
+        "name": "debug 8",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 760,
+        "y": 280,
+        "wires": []
+    },
+    {
+        "id": "3724ed3d0e7404b3",
+        "type": "mqtt in",
+        "z": "b57a30db456a0247",
+        "name": "Session summary request",
+        "topic": "sailing/session/summary",
+        "qos": "0",
+        "datatype": "json",
+        "broker": "3791aa266c3f7246",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 810,
+        "y": 520,
+        "wires": [
+            [
+                "b7d4678f032926ac"
+            ]
+        ]
+    },
+    {
+        "id": "07baed24e33b57ca",
+        "type": "mqtt out",
+        "z": "b57a30db456a0247",
+        "name": "Session summary response",
+        "topic": "sailing/session/summary/response",
+        "qos": "0",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "3791aa266c3f7246",
+        "x": 960,
+        "y": 700,
+        "wires": []
+    },
+    {
+        "id": "b7d4678f032926ac",
+        "type": "function",
+        "z": "b57a30db456a0247",
+        "name": "Save session summary",
+        "func": "let data = msg.payload;\n\nmsg.query = `\n    INSERT INTO session_summaries\n    (session_id, user_id, recorded_at,\n     top_speed_knots, avg_speed_knots,\n     avg_heading_deg, avg_heel_deg,\n     avg_pitch_deg, avg_boom_angle_deg,\n     avg_wind_angle_deg)\n\n    SELECT session_id, user_id, CURRENT_TIMESTAMP,\n           $2, $3, $4, $5, $6, $7, $8\n    FROM sessions\n    WHERE session_id = $1\n    AND ended_at IS NOT NULL\n    AND NOT EXISTS (\n        SELECT 1 FROM session_summaries\n        WHERE session_id = $1\n    )\n    ON CONFLICT (session_id) DO NOTHING\n    RETURNING *;\n`;\n\nmsg.params = [\n    data.session_id,\n    data.top_speed_knots,\n    data.avg_speed_knots,\n    data.avg_heading_deg,\n    data.avg_heel_deg,\n    data.avg_pitch_deg,\n    data.avg_boom_angle_deg,\n    data.avg_wind_angle_deg\n];\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1070,
+        "y": 520,
+        "wires": [
+            [
+                "9540a9e6d07795bb"
+            ]
+        ]
+    },
+    {
+        "id": "5da2b6bc2245a730",
+        "type": "function",
+        "z": "b57a30db456a0247",
+        "name": "Format summary response",
+        "func": "msg.topic = \"sailing/session/summary/response\";\n\nif (msg.payload.length === 0) {\n    msg.payload = JSON.stringify({\n        error: \"Session not found, still active or summary already exists\"\n    });\n} else {\n    msg.payload = JSON.stringify(msg.payload[0]);\n}\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1040,
+        "y": 620,
+        "wires": [
+            [
+                "07baed24e33b57ca",
+                "469be674bfac5652"
+            ]
+        ]
+    },
+    {
+        "id": "9540a9e6d07795bb",
+        "type": "postgresql",
+        "z": "b57a30db456a0247",
+        "name": "",
+        "query": "SELECT * FROM ;",
+        "postgreSQLConfig": "ec0c01e61cd9e102",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1,
+        "x": 810,
+        "y": 580,
+        "wires": [
+            [
+                "5da2b6bc2245a730"
+            ]
+        ]
+    },
+    {
+        "id": "469be674bfac5652",
+        "type": "debug",
+        "z": "b57a30db456a0247",
+        "name": "debug 9",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 960,
+        "y": 760,
+        "wires": []
+    },
+    {
+        "id": "4cb066ccd3757567",
+        "type": "mqtt in",
+        "z": "b57a30db456a0247",
+        "name": "Session history request",
+        "topic": "sailing/session/history/request",
+        "qos": "0",
+        "datatype": "json",
+        "broker": "3791aa266c3f7246",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 1040,
+        "y": 100,
+        "wires": [
+            [
+                "54f4bc52fd0654ab"
+            ]
+        ]
+    },
+    {
+        "id": "647dd033667076f4",
+        "type": "mqtt out",
+        "z": "b57a30db456a0247",
+        "name": "Session history response",
+        "topic": "sailing/session/history/response",
+        "qos": "0",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "3791aa266c3f7246",
+        "x": 1230,
+        "y": 220,
+        "wires": []
+    },
+    {
+        "id": "e4d4d47f8e644a5a",
+        "type": "debug",
+        "z": "b57a30db456a0247",
+        "name": "Session history debug",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1220,
+        "y": 280,
+        "wires": []
+    },
+    {
+        "id": "33c908e06a6cc132",
+        "type": "postgresql",
+        "z": "b57a30db456a0247",
+        "name": "",
+        "query": "SELECT * FROM ;",
+        "postgreSQLConfig": "ec0c01e61cd9e102",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1,
+        "x": 1050,
+        "y": 160,
+        "wires": [
+            [
+                "73ad3a651a2f5837"
+            ]
+        ]
+    },
+    {
+        "id": "54f4bc52fd0654ab",
+        "type": "function",
+        "z": "b57a30db456a0247",
+        "name": "Get session history",
+        "func": "msg.query = `\n    SELECT\n        s.session_id,\n        s.user_id,\n        u.full_name,\n        b.boat_name,\n        d.device_name,\n        s.started_at,\n        s.ended_at,\n        ss.top_speed_knots,\n        ss.avg_speed_knots,\n        ss.avg_heading_deg,\n        ss.avg_heel_deg,\n        ss.avg_pitch_deg,\n        ss.avg_boom_angle_deg,\n        ss.avg_wind_angle_deg\n    FROM sessions s\n    JOIN users u ON s.user_id = u.user_id\n    JOIN boats b ON s.boat_id = b.boat_id\n    JOIN devices d ON s.device_id = d.device_id\n    LEFT JOIN session_summaries ss\n        ON s.session_id = ss.session_id\n    WHERE s.ended_at IS NOT NULL\n    ORDER BY s.started_at DESC;\n`;\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1310,
+        "y": 100,
+        "wires": [
+            [
+                "33c908e06a6cc132"
+            ]
+        ]
+    },
+    {
+        "id": "73ad3a651a2f5837",
+        "type": "function",
+        "z": "b57a30db456a0247",
+        "name": "Format session history",
+        "func": "msg.topic = \"sailing/session/history/response\";\n\nmsg.payload = JSON.stringify(msg.payload);\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1260,
+        "y": 160,
+        "wires": [
+            [
+                "647dd033667076f4",
+                "e4d4d47f8e644a5a"
+            ]
+        ]
+    },
+    {
+        "id": "3791aa266c3f7246",
+        "type": "mqtt-broker",
+        "name": "rpialana",
+        "broker": "mosquitto",
+        "port": "1883",
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": 4,
+        "keepalive": 60,
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthRetain": "false",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closeRetain": "false",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willRetain": "false",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "ec0c01e61cd9e102",
+        "type": "postgreSQLConfig",
+        "name": "",
+        "host": "postgres",
+        "hostFieldType": "str",
+        "port": 5432,
+        "portFieldType": "num",
+        "database": "smart_sailing_coach",
+        "databaseFieldType": "str",
+        "ssl": "false",
+        "sslFieldType": "bool",
+        "applicationName": "",
+        "applicationNameType": "str",
+        "max": 10,
+        "maxFieldType": "num",
+        "idle": 1000,
+        "idleFieldType": "num",
+        "connectionTimeout": 10000,
+        "connectionTimeoutFieldType": "num",
+        "userFieldType": "cred",
+        "userEnv": "",
+        "passwordFieldType": "cred",
+        "passwordEnv": ""
+    },
+    {
+        "id": "58801ae9d867f31e",
+        "type": "global-config",
+        "env": [],
+        "modules": {
+            "node-red-contrib-postgresql": "0.16.2"
+        }
+    }
+]
