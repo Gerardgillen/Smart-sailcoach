@@ -81,7 +81,7 @@ The page finds the WebSocket address by itself when it's served this way.
 
 | From | How | Message |
 |---|---|---|
-| Touchscreen | Tap START. Hold STOP for 1 second (avoids accidental taps from spray) | `{"cmd":"start","source":"screen"}` over the WebSocket |
+| Touchscreen | Pick the sailor (SAILOR button), then tap START. Hold STOP for 1 second (avoids accidental taps from spray) | `{"cmd":"start","source":"screen"}` over the WebSocket |
 | Instructor on shore | Import `shore-race-control-flow.json` and click the inject buttons | MQTT `sailcoach/race/cmd` |
 
 Shore command examples:
@@ -91,6 +91,7 @@ Shore command examples:
 {"cmd":"session_stop", "boat":"unit01"}
 ```
 
+- START stays greyed out until a sailor is picked. The SAILOR button lists the sailors in the Pi's Postgres (`{"cmd":"sailors"}` → `{"type":"sailors","ok":true,"list":[{"user_id":2,"name":"Alana"}]}`) and sends the pick as `{"cmd":"set_sailor","user_id":2,"name":"Alana"}`. The pick stays for the next race and can't change during one. The frame carries it as `sailor: {user_id, name}` (or `null`).
 - Node-RED holds the race state, so the screen and the shore always agree. If both press START, the second one is ignored.
 - A race and a session are the same thing: START begins the timer and a new session ID, STOP ends both (see `node-red/README.md`, Sessions). There is no countdown or reset in the main Pi flow.
 - Every change is published retained on `sailcoach/<DEVICE_ID>/race/state`, for example `{"event":"start","by":"shore","state":"racing","startAt":...}`, so the shore and InfluxDB can see it.

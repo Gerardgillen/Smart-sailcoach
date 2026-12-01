@@ -27,12 +27,11 @@
   try { saved = JSON.parse(localStorage.getItem("boatDisplay") || "{}"); } catch (e) {}
   if (saved.theme) CFG.theme = saved.theme;
   if (typeof saved.demo === "boolean") CFG.demo = saved.demo;
-  if (saved.deviceId) CFG.deviceId = saved.deviceId;
-  if (saved.userName) CFG.userName = saved.userName;
+  if (saved.sailor && saved.sailor.user_id) CFG.sailor = saved.sailor;
   function save() {
     try {
       localStorage.setItem("boatDisplay", JSON.stringify({
-        theme: CFG.theme, demo: CFG.demo, deviceId: CFG.deviceId, userName: CFG.userName
+        theme: CFG.theme, demo: CFG.demo, sailor: CFG.sailor || null
       }));
     } catch (e) {}
   }
@@ -53,9 +52,8 @@
     btnSettings: $("btnSettings"), btnTheme: $("btnTheme"), btnDemo: $("btnDemo"),
     btnReload: $("btnReload"), btnClose: $("btnClose"),
     wsInfo: $("wsInfo"), lastInfo: $("lastInfo"),
-    btnIdentity: $("btnIdentity"), identitySheet: $("identitySheet"),
-    deviceId: $("deviceId"), userName: $("userName"), identityError: $("identityError"),
-    btnIdentityCancel: $("btnIdentityCancel"), btnIdentityConfirm: $("btnIdentityConfirm"),
+    btnSailor: $("btnSailor"), sailorName: $("sailorName"), sailorSheet: $("sailorSheet"),
+    sailorList: $("sailorList"), sailorInfo: $("sailorInfo"), btnSailorCancel: $("btnSailorCancel"),
     btnNorth: $("btnNorth"), northInfo: $("northInfo")
   };
 
@@ -186,7 +184,17 @@
     el.raceState.textContent = names[r.state] || "READY";
     el.raceSource.textContent = r.source && r.state !== "idle" ? "STARTED BY " + r.source.toUpperCase() : "";
 
-    el.btnStart.disabled = r.state === "racing" || r.state === "countdown";
+    // Sailor: picked on this screen, kept by Node-RED. No START without one.
+    var sailor = f.sailor && f.sailor.user_id ? f.sailor : null;
+    var active = r.state === "racing" || r.state === "countdown";
+    el.sailorName.textContent = sailor ? sailor.name : "TAP TO PICK";
+    el.btnSailor.classList.toggle("missing", !sailor);
+    el.btnSailor.disabled = active;
+    if (sailor && (!CFG.sailor || CFG.sailor.user_id !== sailor.user_id || CFG.sailor.name !== sailor.name)) {
+      CFG.sailor = { user_id: sailor.user_id, name: sailor.name }; save();
+    }
+
+    el.btnStart.disabled = active || !sailor;
     el.btnStop.disabled = !(r.state === "racing" || r.state === "countdown");
 
     // Status pills
@@ -223,6 +231,7 @@
 
   function onFrame(f) {
     if (f && f.type === "ack") { onAck(f); return; }
+    if (f && f.type === "sailors") { onSailors(f); return; }
     if (!f || f.type !== "frame") return;
     last = f; lastAt = Date.now();
     if (isNum(f.t)) clockOffset = f.t - Date.now();
@@ -244,7 +253,8 @@
     var url = wsUrl();
     el.wsInfo.textContent = url;
     try { ws = new WebSocket(url); } catch (e) { scheduleRetry(); return; }
-    ws.onopen = function () { connected = true; send({ cmd: "hello" }); };
+    // hello also hands back the sailor picked before a Node-RED restart
+    ws.onopen = function () { connected = true; send({ cmd: "hello", sailor: CFG.sailor || null }); };
     ws.onmessage = function (ev) {
       try { onFrame(JSON.parse(ev.data)); } catch (e) { /* ignore bad message */ }
     };
@@ -302,45 +312,52 @@
   });
   el.btnDemo.addEventListener("click", function () { CFG.demo = !CFG.demo; save(); location.reload(); });
   el.btnReload.addEventListener("click", function () { location.reload(); });
-  el.deviceId.value = saved.deviceId || "";
-  el.userName.value = saved.userName || "";
-
-  function openIdentity() {
-    el.identityError.hidden = true;
-    el.identitySheet.hidden = false;
-    el.deviceId.focus();
+  /* ---------------- Sailor picker ----------------
+     Opening it asks Node-RED for the sailors in Postgres (users table, role
+     sailor). Tapping a name sends it back; Node-RED keeps it and puts it on
+     every session until it is changed. It cannot change during a race. */
+  var sailorWait = null;
+  function openSailors() {
+    if (el.btnSailor.disabled) return;
+    el.sailorList.innerHTML = "";
+    el.sailorInfo.textContent = "Loading sailors...";
+    el.sailorInfo.hidden = false;
+    el.sailorSheet.hidden = false;
+    if (!CFG.demo && !(ws && ws.readyState === 1)) {
+      el.sailorInfo.textContent = "No connection to Node-RED.";
+      return;
+    }
+    send({ cmd: "sailors" });
+    clearTimeout(sailorWait);
+    sailorWait = setTimeout(function () {
+      el.sailorInfo.textContent = "No answer from Node-RED. Try again.";
+    }, 6000);
   }
-  function closeIdentity() { el.identitySheet.hidden = true; }
-
-  el.btnIdentity.addEventListener("click", openIdentity);
-  el.btnIdentityCancel.addEventListener("click", closeIdentity);
-  el.deviceId.addEventListener("input", function () {
-    el.deviceId.value = el.deviceId.value.replace(/[^0-9]/g, "");
-  });
-  el.userName.addEventListener("input", function () {
-    el.userName.value = el.userName.value.toLowerCase();
-  });
-  el.btnIdentityConfirm.addEventListener("click", function () {
-    var deviceId = el.deviceId.value.trim();
-    var userName = el.userName.value.trim();
-    if (!/^[0-9]+$/.test(deviceId)) {
-      el.identityError.textContent = "Device ID must contain numbers only.";
-      el.identityError.hidden = false;
-      el.deviceId.focus();
-      return;
-    }
-    if (!/^[a-z]+(?: [a-z]+)*$/.test(userName)) {
-      el.identityError.textContent = "User name must be lowercase letters only.";
-      el.identityError.hidden = false;
-      el.userName.focus();
-      return;
-    }
-    CFG.deviceId = deviceId;
-    CFG.userName = userName;
-    save();
-    send({ Device: deviceId, User: userName });
-    closeIdentity();
-  });
+  function closeSailors() { clearTimeout(sailorWait); el.sailorSheet.hidden = true; }
+  function onSailors(m) {
+    clearTimeout(sailorWait);
+    if (el.sailorSheet.hidden) return;
+    el.sailorList.innerHTML = "";
+    if (!m.ok) { el.sailorInfo.textContent = "Could not read the sailors: " + (m.error || "database error"); return; }
+    var list = m.list || [];
+    if (!list.length) { el.sailorInfo.textContent = "No sailors yet. Add them in pgAdmin (users table, role sailor)."; return; }
+    el.sailorInfo.hidden = true;
+    list.forEach(function (s) {
+      var b = document.createElement("button");
+      b.className = "btn" + (CFG.sailor && CFG.sailor.user_id === s.user_id ? " picked" : "");
+      b.textContent = s.name;
+      b.addEventListener("click", function () {
+        CFG.sailor = { user_id: s.user_id, name: s.name }; save();
+        send({ cmd: "set_sailor", user_id: s.user_id, name: s.name });
+        el.sailorName.textContent = s.name;
+        el.btnSailor.classList.remove("missing");
+        closeSailors();
+      });
+      el.sailorList.appendChild(b);
+    });
+  }
+  el.btnSailor.addEventListener("click", openSailors);
+  el.btnSailorCancel.addEventListener("click", closeSailors);
 
   /* ---------------- Set North (wind vane calibration) ----------------
      First tap arms the button, a second tap within 4 s sends it, so a
@@ -385,9 +402,14 @@
   /* ---------------- Demo data (no Node-RED needed) ---------------- */
   var demo = {
     race: { state: "idle", startAt: null, endAt: null, source: null, avg: null, max: null, dist: 0, sumT: 0 },
-    hdg: 40, sog: 4.5, windDir: 0, lastT: Date.now(),
+    sailor: { user_id: 1, name: "Alana" }, hdg: 40, sog: 4.5, windDir: 0, lastT: Date.now(),
     command: function (c) {
       var r = demo.race, now = Date.now();
+      if (c.cmd === "sailors") {
+        setTimeout(function () { onFrame({ type: "sailors", ok: true, list: [{ user_id: 1, name: "Alana" }, { user_id: 2, name: "Ger" }] }); }, 200);
+        return;
+      }
+      if (c.cmd === "set_sailor") { demo.sailor = { user_id: c.user_id, name: c.name }; demo.tick(); return; }
       if (c.cmd === "vane_set_north") {
         setTimeout(function () { onAck({ type: "ack", cmd: "vane_set_north", ok: true, north_raw: 0 }); }, 300);
         return;
@@ -418,7 +440,7 @@
         type: "frame", t: now, boat: "demo",
         heading: demo.hdg, heel: 14 + 5 * Math.sin(t / 3), sog: demo.sog,
         wind: { dir: windDir, angle: norm180(windDir - demo.hdg) },
-        race: r,
+        race: r, sailor: demo.sailor,
         status: { gps: true, headingAge: 0.2, speedAge: 0.5, windAge: 0.3 }
       });
     }

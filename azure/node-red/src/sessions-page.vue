@@ -11,6 +11,13 @@
             <button type="button" class="cs-go" @click="getList" :disabled="!unit || busy(unit, 'list')">
                 {{ busy(unit, 'list') ? 'Asking…' : 'Get sessions' }}
             </button>
+            <template v-if="list && sailors.length">
+                <label class="cs-label" for="cs-sailor">Sailor</label>
+                <select id="cs-sailor" v-model="sailorFilter">
+                    <option value="">All sailors</option>
+                    <option v-for="n in sailors" :key="n" :value="n">{{ n }}</option>
+                </select>
+            </template>
             <span v-if="list && !busy(unit, 'list')" class="cs-quiet">Fetched {{ ago(list.fetched_at) }}</span>
             <span v-if="busy(unit, 'list')" class="cs-quiet">Asking {{ unit }} for its sessions…</span>
         </div>
@@ -23,7 +30,8 @@
                 It is listed here once it stops.
             </div>
             <div v-if="!list.sessions.length" class="cs-quiet">No finished sessions on {{ list.unit }} in the last year.</div>
-            <table v-else class="cs-table">
+            <div v-else-if="!shown.length" class="cs-quiet">No sessions by {{ sailorFilter }} on {{ list.unit }}.</div>
+            <table v-if="shown.length" class="cs-table">
                 <thead>
                     <tr>
                         <th>Started</th><th>Length</th><th>Distance</th><th>Avg speed</th><th>Top speed</th>
@@ -31,7 +39,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <tr v-for="s in list.sessions" :key="s.session_id"
+                    <tr v-for="s in shown" :key="s.session_id"
                         :class="{ sel: detail && detail.session_id === s.session_id }">
                         <td>{{ when(s.started_at || s.ended_at) }}</td>
                         <td>{{ length(s.duration_s) }}</td>
@@ -100,10 +108,19 @@
 <script>
 export default {
     data() {
-        return { boats: [], lists: {}, detail: null, pending: [], error: "", unit: "", nowMs: Date.now(), W: 1000, H: 180 };
+        return { boats: [], lists: {}, detail: null, pending: [], error: "", unit: "", nowMs: Date.now(), W: 1000, H: 180, sailorFilter: "" };
     },
     computed: {
         list() { return this.lists[this.unit] || null; },
+        sailors() {
+            const l = this.list;
+            return l ? [...new Set(l.sessions.map(s => s.sailor || "unknown"))].sort() : [];
+        },
+        shown() {
+            const l = this.list;
+            if (!l) return [];
+            return this.sailorFilter ? l.sessions.filter(s => (s.sailor || "unknown") === this.sailorFilter) : l.sessions;
+        },
         summary() {
             if (!this.detail) return null;
             const l = this.lists[this.detail.unit];
@@ -195,7 +212,7 @@ export default {
             this.pending = this.pending.filter(p => !(p.unit === item.unit && p.what === item.what &&
                                                      (item.what !== "detail" || p.session_id === item.session_id)));
         },
-        pick() { this.error = ""; },
+        pick() { this.error = ""; this.sailorFilter = ""; },
         getList() {
             this.error = "";
             this.send({ topic: "sessions/list", payload: { unit: this.unit } });

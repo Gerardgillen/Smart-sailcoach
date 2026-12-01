@@ -25,6 +25,11 @@
 //   And sailcoach/wind (retained) {dir_deg, t, by:"coach"}: each boat's screen
 //   uses it when its wind vane is not working.
 //
+// A start or countdown is only sent when every boat it is for that is online
+// and not already racing has a sailor picked on its screen (live.sailor_id).
+// Otherwise nothing is sent and a "start_blocked" event names the boats.
+// Each Pi also refuses a start without a sailor ("start_refused" event).
+//
 // A boat appears on its first message, so nothing is hard-coded for 4 boats.
 // Data age is measured from when THIS server received the message, so a
 // boat whose clock is wrong still shows the right age.
@@ -115,7 +120,8 @@ if (parts[0] === "sailcoach" && parts.length >= 3 && p && typeof p === "object")
         if (b.pending && b.pending.expect.indexOf(p.state) >= 0) b.pending = null;   // the boat answered
     } else if (kind === "event") {
         st.events.unshift({ unit, type: p.type, by: p.by, ts: p.ts || new Date(now).toISOString(),
-                            session_id: p.session_id, duration_s: p.duration_s, seconds: p.seconds });
+                            session_id: p.session_id, duration_s: p.duration_s, seconds: p.seconds, reason: p.reason });
+        if (p.type === "start_refused") boat(unit).pending = null;   // the boat answered: no
         st.events = st.events.slice(0, MAX_EVENTS);
     }
     context.set("st", st);
@@ -129,6 +135,25 @@ if (topic === "fleet/cmd") {
     if (["countdown", "start", "stop"].indexOf(cmd) < 0) return null;
     if (target !== "all" && !st.boats[target]) return null;
     const out = { cmd, boat: target, source: "coach", t: now };
+    // Every boat this start is for needs a sailor picked first
+    if (cmd !== "stop") {
+        const missing = Object.keys(st.boats).filter(u => {
+            if (target !== "all" && u !== target) return false;
+            const b = st.boats[u];
+            const ageS = b.liveRx ? (now - b.liveRx) / 1000 : null;
+            if (ageS === null || ageS >= LIVE_LATE_S || (b.status && b.status.online === false)) return false;
+            if (((b.race && b.race.state) || "idle") === "racing") return false;
+            return !(b.live && b.live.sailor_id);
+        });
+        if (missing.length) {
+            st.events.unshift({ unit: "coach", type: "start_blocked", boat: target, missing,
+                                ts: new Date(now).toISOString() });
+            st.events = st.events.slice(0, MAX_EVENTS);
+            context.set("st", st);
+            node.warn("start not sent: no sailor on " + missing.join(", "));
+            return null;
+        }
+    }
     if (cmd === "countdown") {
         out.seconds = COUNTDOWN_S.indexOf(Number(c.seconds)) >= 0 ? Number(c.seconds) : 10;
         out.start_at = now + out.seconds * 1000;
@@ -187,7 +212,7 @@ const boats = Object.keys(st.boats).sort().map(u => {
     return {
         unit: u,
         boat_id: live.boat_id || sess.boat_id || u,
-        sailor: live.sailor || "unknown",
+        sailor: live.sailor_id ? (live.sailor || "unknown") : null,   // null = no sailor picked
         link,
         age_s: ageS,
         lat: live.lat, lon: live.lon,

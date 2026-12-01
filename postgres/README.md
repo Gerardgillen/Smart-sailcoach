@@ -16,10 +16,10 @@ gets its list of sessions from here.
 
 | Table | Key | Columns | Notes |
 | --- | --- | --- | --- |
-| `users` | `user_id` (serial) | `full_name`, `email` (unique, required), `role` (`sailor` / `coach` / `admin`), `created_at` | |
+| `users` | `user_id` (serial) | `full_name`, `email` (unique, required), `role` (`sailor` / `coach` / `admin`), `created_at` | Users with role `sailor` are listed on the boat screen's sailor picker. Add sailors here in pgAdmin |
 | `boats` | `boat_id` (serial) | `boat_name`, `boat_class`, `owner_user_id` → users | |
 | `devices` | `device_id` (text, e.g. `unit01`) | `device_name`, `boat_id` → boats, `status` (default `active`), `last_seen` | One sensor kit (Pi + gateway). The ID is the kit's `DEVICE_ID`. Added automatically the first time the kit starts a session; set its `boat_id` in pgAdmin |
-| `sessions` | `session_id` (text, e.g. `unit01_20261201_101500`) | `user_id` → users (empty until sailors are picked), `boat_id` → boats, `device_id` → devices, `started_at`, `ended_at`, `session_label`, `target_twa_deg`, `twa_tolerance_deg`, `trim_tolerance_deg` | The same ID tags the session's data in InfluxDB. Only one running session (`ended_at` empty) per device. `boat_id` cannot be changed once set (trigger) |
+| `sessions` | `session_id` (text, e.g. `unit01_20261201_101500`) | `user_id` → users (the sailor picked on the boat screen), `boat_id` → boats, `device_id` → devices, `started_at`, `ended_at`, `session_label`, `target_twa_deg`, `twa_tolerance_deg`, `trim_tolerance_deg` | The same ID tags the session's data in InfluxDB. Only one running session (`ended_at` empty) per device. `boat_id` cannot be changed once set (trigger) |
 | `session_summaries` | `summary_id` (serial) | `session_id` → sessions (delete cascades), `user_id`, `recorded_at`, `duration_s`, `distance_nm`, `avg_speed_knots`, `top_speed_knots`, `avg_heel_deg`, `max_heel_deg`, `avg_pitch_deg`, `avg_heading_deg`, `avg_boom_angle_deg`, `avg_wind_angle_deg` | One summary per session |
 
 View `searchable_sessions`: every session with its sailor, boat, device and
@@ -98,5 +98,5 @@ The coach's session list goes a different way: Azure asks the Pi on
 
 ## Still to do
 
-- Pick the sailor (and boat) for a session, so `user_id` is filled in.
+- Pick the boat for a device from the screen (for now set `devices.boat_id` in pgAdmin).
 - Remove the sample data after testing.
