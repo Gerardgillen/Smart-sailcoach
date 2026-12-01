@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Layout: `firmware/` (esp32-gateway, nicla-main, nicla-boom, wind-vane), `node-red/`, `grafana/`, `influx/`, `dashboard/boat/`, `azure/` (coach Node-RED for the Azure VM), `tools/` (gps-sim, fleet-sim, azure-mqtt-test), `shared/` (sample payloads), `hardware/` (3D prints, KiCad), `docs/`.
+Layout: `firmware/` (esp32-gateway, nicla-main, nicla-boom, wind-vane), `node-red/`, `grafana/`, `influx/`, `dashboard/boat/`, `postgres/` (Pi database: sailors, boats, sessions, summaries), `azure/` (coach Node-RED for the Azure VM), `tools/` (gps-sim, fleet-sim, azure-mqtt-test), `shared/` (sample payloads), `hardware/` (3D prints, KiCad), `docs/`.
 
 ## What this is
 
@@ -65,6 +65,7 @@ docker compose up -d --build
 ## Other folders
 
 - `azure/`: the coach's Node-RED for the Azure VM (Node-RED installed with npm, not Docker; run with `--settings azure/node-red/settings.js`, as a systemd service; Dashboard 2 Fleet page at `/dashboard/fleet`). `azure/node-red/coach-flow.json` is generated: edit `azure/node-red/src/`, then `node azure/tools/build-coach-flow.js`. Logins come from `~/.node-red/coach.env` on the VM, never the repo. `tools/fleet-sim` publishes fake boats to the same topics for testing. Setup in `azure/README.md`.
+- `postgres/`: the Pi's Postgres database (pgAdmin backup, readable `schema.sql`, test `seed.sql`) and a separate Node-RED flow, `sailing_coach_db_flow.json`, that answers `sailing/...` MQTT requests from it. Not yet connected to the main flow; the coach's Sessions page still reads InfluxDB. See `postgres/README.md`.
 - `grafana/`: the per-Pi Grafana dashboard JSON and setup notes. `influx/`: the InfluxDB task that builds `summary_10s`.
 
 - `hardware/3d-prints/`: STL enclosures for the boom IMU and the wind vane. The highest `_V` number is the latest.
