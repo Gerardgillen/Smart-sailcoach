@@ -292,28 +292,71 @@ git push -u origin main
 Use a GitHub token or SSH authentication when prompted. Do not put the token
 in the remote URL or in a committed file.
 
-## Exit Kisok mode for baot display
+## Boat display kiosk
 
-The on boat dashboard is websocket running in kisok mode on launch
-To close temp
+The boat display (`dashboard/boat/`) runs full-screen in Chromium on the Pi
+Touch Display and talks to this flow over `/ws/boat`. `kiosk/install.sh` adds
+one line to `~/.config/labwc/autostart` that starts it when the desktop loads:
+
+```text
+sleep 5 && /usr/bin/lwrespawn <boat-display folder>/kiosk/start-boat-display.sh &
+```
+
+`lwrespawn` reopens Chromium straight away if it closes, so closing the window
+on its own does not stop the display. Run these commands on the Pi, in a
+terminal or over SSH. They assume the display is in `~/boat-display`.
+
+**Stop it for now** (it comes back at the next reboot). Stop `lwrespawn`
+first, or it reopens Chromium:
 
 ```bash
-pkill -f lwrespawn
-pkill chromium
+pkill -f lwrespawn; pkill -f chromium
 ```
-Turn it off for good
+
+**Start it again without rebooting:**
+
+```bash
+nohup /usr/bin/lwrespawn ~/boat-display/kiosk/start-boat-display.sh >/dev/null 2>&1 &
+```
+
+Over SSH, put `WAYLAND_DISPLAY=wayland-0 ` at the start of that line so the
+window opens on the Pi's screen:
+
+```bash
+WAYLAND_DISPLAY=wayland-0 nohup /usr/bin/lwrespawn ~/boat-display/kiosk/start-boat-display.sh >/dev/null 2>&1 &
+```
+
+**Turn off auto start completely** (comments out the line in the autostart
+file):
+
 ```bash
 sed -i '/start-boat-display.sh/s/^/#/' ~/.config/labwc/autostart
-sudo reboot
-```
-Turn it back on later
-```bash
-sed -i '/start-boat-display.sh/s/^#//' ~/.config/labwc/autostart
-sudo reboot
-````
-
-For quck test lunach one time
-```bash
-~/boat-display/kiosk/start-boat-display.sh &
 ```
 
+**Turn auto start back on:**
+
+```bash
+sed -i '/start-boat-display.sh/s/^#*//' ~/.config/labwc/autostart
+```
+
+**Check whether auto start is on:**
+
+```bash
+grep start-boat-display.sh ~/.config/labwc/autostart
+```
+
+If the line starts with `#`, auto start is off. If nothing is printed, the
+kiosk was never set up.
+
+**Set it up from scratch** (from inside the boat-display folder):
+
+```bash
+bash kiosk/install.sh
+```
+
+After you turn auto start on or off, or run `install.sh`, reboot for the
+change to take effect:
+
+```bash
+sudo reboot
+```
