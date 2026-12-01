@@ -80,9 +80,10 @@ on each boat; this page asks for it.
 - Answers are kept on the VM until Node-RED restarts, so switching boats or
   reloading shows the last answer at once; **Get sessions** asks again.
 - A boat that is offline cannot answer: after 20 s the page says so.
-- On the Pi this needs the new flow and an InfluxDB token that can read
-  `dinghy_summary` (see "Session requests from the coach" in
-  `node-red/README.md`).
+- On the Pi this needs the new flow, the Postgres database (the session list
+  comes from there, see `postgres/README.md`) and an InfluxDB token that can
+  read `dinghy_summary` (for the charts; see "Session requests from the coach"
+  in `node-red/README.md`).
 
 A boat appears on its first message, so nothing is set up per boat. Data age
 is measured from when the VM received the message, so a Pi with a wrong clock

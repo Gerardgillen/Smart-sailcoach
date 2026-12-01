@@ -2,14 +2,15 @@
 
 The Smart Sailing Coach database that runs on each Pi, next to InfluxDB.
 InfluxDB keeps the sensor data; Postgres keeps who sailed which boat with
-which kit, when, and the summary of each session.
+which kit, when, and the summary of each session. The coach's Sessions page
+gets its list of sessions from here.
 
 | File | What it is |
 | --- | --- |
-| `smart_sailing_coach_DB_V2.backup` | The database as made in pgAdmin (pg_dump custom format, made with a Postgres newer than 16: `pg_restore` 16 cannot read it). Restore it in pgAdmin, or with `pg_restore -d smart_sailing_coach` |
-| `schema.sql` | The same tables, keys, trigger and view as plain SQL, so the schema can be read and diffed on GitHub. Keep it in step with the backup |
-| `seed.sql` | The test rows that are in the backup (two sailors, one boat, one device, one session). Sample data only |
-| `sailing_coach_db_flow.json` | Node-RED flow (tab `Sailing_Coach_DB`) that answers the MQTT requests below from Postgres |
+| `schema.sql` | **The database (version 3).** Tables, keys, trigger, view and the two functions the main flow calls. Run it in an empty `smart_sailing_coach` database |
+| `seed.sql` | Test rows (two sailors, one boat, device `unit01`, one finished session). Sample data only |
+| `sailing_coach_db_flow.json` | Node-RED flow (tab `Sailing_Coach_DB`) that answers the MQTT requests below |
+| `smart_sailing_coach_DB_V2.backup` | The first version, made in pgAdmin (numbered IDs). Kept for reference: do not restore it, use `schema.sql` |
 
 ## Tables
 
@@ -17,47 +18,85 @@ which kit, when, and the summary of each session.
 | --- | --- | --- | --- |
 | `users` | `user_id` (serial) | `full_name`, `email` (unique, required), `role` (`sailor` / `coach` / `admin`), `created_at` | |
 | `boats` | `boat_id` (serial) | `boat_name`, `boat_class`, `owner_user_id` → users | |
-| `devices` | `device_id` (serial) | `device_name`, `boat_id` → boats, `status` (default `active`), `last_seen` | One sensor kit (Pi + gateway) |
-| `sessions` | `session_id` (serial) | `user_id` → users, `boat_id` → boats, `device_id` → devices, `started_at`, `ended_at`, `session_label`, `target_twa_deg`, `twa_tolerance_deg`, `trim_tolerance_deg` | Only one running session (`ended_at` null) per device. `boat_id` cannot be changed once set (trigger) |
-| `session_summaries` | `summary_id` (serial) | `session_id` → sessions (delete cascades), `user_id` → users, `recorded_at`, `avg_speed_knots`, `top_speed_knots`, `avg_wind_angle_deg`, `avg_boom_angle_deg`, `avg_heading_deg`, `avg_heel_deg`, `avg_pitch_deg` | One summary per session |
+| `devices` | `device_id` (text, e.g. `unit01`) | `device_name`, `boat_id` → boats, `status` (default `active`), `last_seen` | One sensor kit (Pi + gateway). The ID is the kit's `DEVICE_ID`. Added automatically the first time the kit starts a session; set its `boat_id` in pgAdmin |
+| `sessions` | `session_id` (text, e.g. `unit01_20261201_101500`) | `user_id` → users (empty until sailors are picked), `boat_id` → boats, `device_id` → devices, `started_at`, `ended_at`, `session_label`, `target_twa_deg`, `twa_tolerance_deg`, `trim_tolerance_deg` | The same ID tags the session's data in InfluxDB. Only one running session (`ended_at` empty) per device. `boat_id` cannot be changed once set (trigger) |
+| `session_summaries` | `summary_id` (serial) | `session_id` → sessions (delete cascades), `user_id`, `recorded_at`, `duration_s`, `distance_nm`, `avg_speed_knots`, `top_speed_knots`, `avg_heel_deg`, `max_heel_deg`, `avg_pitch_deg`, `avg_heading_deg`, `avg_boom_angle_deg`, `avg_wind_angle_deg` | One summary per session |
 
 View `searchable_sessions`: every session with its sailor, boat, device and
 summary figures, for searching by name, label or date.
 
-Times are `timestamp without time zone`, filled with the database server's
-clock (UTC in the Docker container).
+All times are UTC (`timestamp without time zone`).
 
-## Setup on the Pi
+### How sessions get in
 
-1. Postgres runs in IOTstack as the `postgres` service, with a database
-   `smart_sailing_coach` (restore the backup, or `CREATE DATABASE` and run
-   `schema.sql`).
-2. In Node-RED install `node-red-contrib-postgresql` (0.16.2), then import
-   `sailing_coach_db_flow.json`.
-3. Open the Postgres config node and enter the database user and password
-   (they are not in the flow file). Host `postgres`, port 5432.
-4. The flow's MQTT broker node is `rpialana` (host `mosquitto`, port 1883),
-   the Pi's own broker.
+The main flow (`node-red/Smart_Boat_mainFlow.json`, node `Store (InfluxDB)`
+→ `Sessions to Postgres`) calls two functions from `schema.sql`:
 
-## MQTT requests (from the original integration guide)
+- **START**: `start_session(session_id, device_id, user_id, started_ms)` adds
+  the device if it is new, closes any session the device left open (power
+  cut), and adds the session with the device's boat.
+- **STOP**: `end_session(...)` sets `ended_at` and saves the summary the flow
+  worked out over the session: duration, distance, average and top speed,
+  average and max heel, average pitch, average heading (circular mean, so 350°
+  and 10° average to 0°), and average boom angle and wind angle off the bow
+  (either side, so tacks don't cancel out).
 
-Broker: the Pi's Mosquitto (`mosquitto:1883` inside IOTstack). QoS 0, not
-retained. Requests and answers are JSON.
+Both are safe to call twice, and STOP still saves the session if START never
+reached the database. If Postgres is down, the session still logs to
+InfluxDB and Node-RED shows a warning.
+
+### Changes from V2
+
+- `devices.device_id` and `sessions.session_id` are text (`unit01`,
+  `unit01_20261201_101500`) instead of numbers, so they match the kit's
+  `DEVICE_ID` and the main flow's session ID.
+- `sessions.user_id` and `session_summaries.user_id` may be empty until there
+  is a way to pick the sailor.
+- `session_summaries` has `duration_s`, `distance_nm` and `max_heel_deg`, the
+  figures the coach page shows.
+- `searchable_sessions` uses LEFT JOINs, so sessions with no sailor still show.
+- `start_session()` and `end_session()` are new.
+
+## Setup on the Pi (pgAdmin)
+
+1. Postgres runs in IOTstack as the `postgres` service. Its user and password
+   are in `~/IOTstack/docker-compose.yml` (or `.env`).
+2. In pgAdmin, register the server (host `postgres` if pgAdmin runs in
+   IOTstack, otherwise the Pi's IP; port 5432) and create the database
+   `smart_sailing_coach`. If the V2 database is already there, delete it
+   (right-click > Delete) and create it again, empty.
+3. Open the Query Tool on `smart_sailing_coach`, open `schema.sql`, run it
+   (F5). Then `seed.sql` if you want the test rows.
+4. In Node-RED install `node-red-contrib-postgresql` (0.16.2) from the
+   palette, then import `node-red/Smart_Boat_mainFlow.json` and, if you want
+   the requests below, `sailing_coach_db_flow.json`. Both use the same
+   Postgres config node (`smart_sailing_coach`, host `postgres`, port 5432) and
+   the Pi broker node (`Mosquitto (RPi)`); if import says they already exist,
+   keep the existing ones.
+5. Open the Postgres config node, enter the database user and password (they
+   are not in the flow files), Deploy.
+6. Press START and STOP on the boat screen, then check pgAdmin: the session
+   should be in `sessions` and its summary in `session_summaries`.
+
+## MQTT requests (`sailing_coach_db_flow.json`)
+
+Broker: the Pi's Mosquitto (`mosquitto:1883`). Not retained. Send a `req_id`
+to get the answer on its own topic.
 
 | Request topic | Payload | Answer topic | Answer |
 | --- | --- | --- | --- |
-| `sailing/users/request` | `{}` | `sailing/users/response` | `[{user_id, full_name}, ...]` by name |
-| `sailing/session/start` | `{"user_id":2,"boat_id":2,"device_id":2}` | `sailing/session/start/response` | the new session row (keep its `session_id`), or `{"error":"Device already has an active session"}` |
-| `sailing/session/end` | `{"session_id":26116}` | `sailing/session/end/response` | the ended session row, or `{"error":"Session not found or already ended"}` |
-| `sailing/session/summary` | `{"session_id":26116,"top_speed_knots":8.5,"avg_speed_knots":5.2,"avg_heading_deg":145,"avg_heel_deg":12.4,"avg_pitch_deg":3.1,"avg_boom_angle_deg":35,"avg_wind_angle_deg":42}` | `sailing/session/summary/response` | the saved summary, or an error if the session is still running or already has one |
-| `sailing/session/history/request` | `{}` | `sailing/session/history/response` | every finished session with sailor, boat, device, times and summary, newest first |
+| `sailcoach/db/users/request` | `{"req_id":"a1"}` | `sailcoach/db/users/response/a1` | `{req_id, ok, type, rows:[{user_id, full_name, role}]}` by name |
+| `sailcoach/db/history/request` | `{"req_id":"a1","device_id":"unit01","user_id":2,"days":90}` (filters optional) | `sailcoach/db/history/response/a1` | `{req_id, ok, type, rows:[...]}`: finished sessions with sailor, boat, device, times and summary, newest first, up to 200 |
 
-The example IDs and figures are test data.
+If the database fails, the answer is `{"ok":false,"error":"..."}`. Sessions
+and summaries are not written over MQTT any more: the main flow writes them
+at START and STOP.
 
-## Still to do (from the guide)
+The coach's session list goes a different way: Azure asks the Pi on
+`sailcoach/<DEVICE_ID>/request` and the main flow reads these tables (see
+"Session requests from the coach" in `node-red/README.md`).
 
-- Work out the seven summary figures automatically at the end of a session.
-- Connect it to the main flow's START / STOP and the boat screen.
-- Check sensor units and timestamps.
-- Decide whether history is filtered by sailor.
+## Still to do
+
+- Pick the sailor (and boat) for a session, so `user_id` is filled in.
 - Remove the sample data after testing.
