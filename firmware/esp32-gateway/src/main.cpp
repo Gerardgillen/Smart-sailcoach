@@ -63,6 +63,20 @@ constexpr int VANE_SCL_PIN = 22;
 constexpr uint8_t AS5600_ADDR = 0x36;
 constexpr uint8_t AS5600_STATUS_REG = 0x0B;
 constexpr uint8_t AS5600_RAW_ANGLE_REG = 0x0C;
+constexpr uint8_t AS5600_CONF_H_REG = 0x07;  // WD | FTH[2:0] | SF[1:0]
+constexpr uint8_t AS5600_CONF_L_REG = 0x08;  // PWMF | OUTS | HYST[1:0] | PM[1:0]
+
+// Vane smoothing, tuned with firmware/wind-vane/vane-tuning (keep in step).
+// The vane is read at 50 Hz; each reading goes through a deadband and an
+// exponential moving average that goes the short way round the circle.
+constexpr float VANE_ALPHA = 0.05f;          // EMA weight per 50 Hz sample (~0.4 s)
+constexpr float VANE_DEADBAND_DEG = 1.0f;    // ignore changes smaller than this
+constexpr float VANE_MAX_RATE_DPS = 0.0f;    // max deg/s the output may move, 0 = off
+constexpr uint8_t VANE_CHIP_SF = 0;          // AS5600 slow filter 16x
+constexpr uint8_t VANE_CHIP_FTH = 0;         // AS5600 fast filter off
+constexpr uint8_t VANE_CHIP_HYST = 0;        // AS5600 hysteresis off
+float vaneSmoothDeg = 0.0f;                  // smoothed angle after north, 0..360
+bool vaneSmoothInit = false;
 
 float vaneSensorDeg = 0.0f;
 uint16_t vaneRaw = 0;
@@ -110,7 +124,8 @@ const uint32_t STATUS_MS          = 2000;
 const uint32_t PUBLISH_MIN_MS     = 50;   // max 20 Hz per topic to MQTT
 const uint32_t GPS_PUBLISH_MS     = 1000;
 const uint32_t GPS_SERIAL_MS      = 1000;
-const uint32_t ENCODER_READ_MS    = 100;
+const uint32_t ENCODER_READ_MS    = 20;   // vane read rate, 50 Hz (matches the smoothing)
+const uint32_t VANE_PUBLISH_MS    = 100;  // raw/vane publish rate, 10 Hz
 const uint32_t VANE_ERROR_RETRY_MS = 3000;
 
 // ── One struct per Nicla ─────────────────────────────────────────
@@ -203,6 +218,40 @@ bool as5600Read(uint8_t reg, uint8_t *buf, uint8_t count) {
   return true;
 }
 
+// Writes the AS5600 filter settings (not burned into the chip, so done at
+// every boot). Returns false if the chip did not answer.
+bool configureVaneChip() {
+  uint8_t c[2];
+  if (!as5600Read(AS5600_CONF_H_REG, c, 2)) return false;
+  c[0] = (c[0] & ~0x1F) | ((VANE_CHIP_FTH & 0x07) << 2) | (VANE_CHIP_SF & 0x03);
+  c[1] = (c[1] & ~0x0C) | ((VANE_CHIP_HYST & 0x03) << 2);
+  Wire.beginTransmission(AS5600_ADDR);
+  Wire.write(AS5600_CONF_H_REG);
+  Wire.write(c[0]);
+  Wire.write(c[1]);
+  return Wire.endTransmission() == 0;
+}
+
+float vaneAngleDeg();
+
+// Deadband, then EMA the short way round the circle, then optional rate limit.
+void smoothVane(float dt) {
+  float a = vaneAngleDeg();
+  if (!vaneSmoothInit) {
+    vaneSmoothDeg = a;
+    vaneSmoothInit = true;
+    return;
+  }
+  float diff = fmodf(a - vaneSmoothDeg + 540.0f, 360.0f) - 180.0f;
+  if (fabsf(diff) < VANE_DEADBAND_DEG) return;
+  float step = VANE_ALPHA * diff;
+  if (VANE_MAX_RATE_DPS > 0.0f) {
+    float maxStep = VANE_MAX_RATE_DPS * dt;
+    step = constrain(step, -maxStep, maxStep);
+  }
+  vaneSmoothDeg = fmodf(vaneSmoothDeg + step + 360.0f, 360.0f);
+}
+
 void readVane() {
   uint32_t now = millis();
   uint32_t retryIntervalMs =
@@ -234,6 +283,7 @@ void readVane() {
   vaneSensorDeg = vaneRaw * (360.0f / 4096.0f);
   vaneValid = true;
   vaneReadBackoff = false;
+  smoothVane(ENCODER_READ_MS / 1000.0f);
 }
 
 // Wind angle after the north calibration: (raw - north + 360) % 360,
@@ -255,7 +305,10 @@ bool saveVaneNorth(uint16_t raw) {
   prefs.begin(PREFS_NAMESPACE, false);
   bool ok = prefs.putUShort(PREFS_NORTH_KEY, raw & 0x0FFF) == sizeof(uint16_t);
   prefs.end();
-  if (ok) vaneNorthRaw = raw & 0x0FFF;
+  if (ok) {
+    vaneNorthRaw = raw & 0x0FFF;
+    vaneSmoothInit = false;  // jump straight to the new angle, no slow swing
+  }
   return ok;
 }
 
@@ -718,7 +771,7 @@ void publishStatus() {
 void publishVane() {
   static uint32_t lastVanePublish = 0;
   uint32_t now = millis();
-  if (!mqtt.connected() || now - lastVanePublish < ENCODER_READ_MS) return;
+  if (!mqtt.connected() || now - lastVanePublish < VANE_PUBLISH_MS) return;
   lastVanePublish = now;
 
   char payload[160];
@@ -730,7 +783,7 @@ void publishVane() {
     n = snprintf(payload, sizeof(payload),
                  "{\"valid\":true,\"raw\":%u,\"sensor_deg\":%.2f,"
                  "\"north_raw\":%u,\"angle_deg\":%.2f,\"uptime_ms\":%lu}",
-                 vaneRaw, vaneSensorDeg, vaneNorthRaw, vaneAngleDeg(),
+                 vaneRaw, vaneSensorDeg, vaneNorthRaw, vaneSmoothDeg,
                  (unsigned long)now);
   }
   if (n <= 0 || static_cast<size_t>(n) >= sizeof(payload)) return;
@@ -859,6 +912,7 @@ void setup() {
   Serial.begin(115200);
   Wire.begin(VANE_SDA_PIN, VANE_SCL_PIN, 100000);
   loadVaneNorth();
+  if (!configureVaneChip()) Serial.println("[VANE] AS5600 config write failed");
   WiFi.mode(WIFI_STA);
   String mac = WiFi.macAddress();
   mac.toLowerCase();
