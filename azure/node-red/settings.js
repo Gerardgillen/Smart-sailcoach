@@ -29,7 +29,8 @@ module.exports = {
     // Dashboard login (http://<vm>:1880/dashboard/fleet): browser user/password box
     httpNodeAuth: { user, pass: hash },
 
-    contextStorage: { default: { module: "memory" } },
+    // "file" keeps the Sailors list on disk (~/.node-red/context), so it survives a restart
+    contextStorage: { default: { module: "memory" }, file: { module: "localfilesystem" } },
     functionExternalModules: false,
     exportGlobalContextKeys: false,
     logging: { console: { level: "info", metrics: false, audit: false } },

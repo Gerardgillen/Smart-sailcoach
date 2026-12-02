@@ -142,6 +142,10 @@ Topics stay under `sailcoach/` (not the PDF's `fleet/`).
   the boat screen; no start (screen or coach) until every boat has one; the
   sailor is saved with the session in Postgres and shown on the Fleet and
   Sessions pages.
+- Sailors page (done): the coach adds sailors (name, email, role) on the Azure
+  Sailors page; the VM keeps the master list and sends it retained on
+  `sailcoach/users`; each Pi copies it into its Postgres `users` with the same
+  user ID, so the boat's picker shows them.
 - Azure phase 6: one broker login per unit, access rules, TLS on 8883.
 
 ## Decisions (Gerard, 24 Nov 2026)

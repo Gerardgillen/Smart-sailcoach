@@ -4,8 +4,8 @@ The coach's dashboard. It runs Node-RED on a small Azure VM, reads every boat
 from the Azure Mosquitto (`sailcoach/+/...`), and shows the fleet live. It
 stores nothing of its own: each boat's Pi stays the master copy of its data.
 
-This is Azure phase 2 (live fleet view). Race control, session requests and
-sailor lists come in later phases.
+It also keeps one thing of its own: the master list of sailors (the Sailors
+page), which every boat copies into its own Postgres.
 
 ```
 Pi (unit01..04) ──MQTT──► Azure Mosquitto (container) ◄──MQTT── Coach Node-RED (npm, on the VM) ──► coach's laptop
@@ -21,6 +21,8 @@ Pi (unit01..04) ──MQTT──► Azure Mosquitto (container) ◄──MQTT─
 | `node-red/src/fleet-page.vue` | `Fleet page` template: the map, the boat cards and the event list |
 | `node-red/src/sessions.js` | `Sessions` function: sends a boat's session requests and keeps its answers |
 | `node-red/src/sessions-page.vue` | `Sessions page` template: the session list and charts |
+| `node-red/src/sailors.js` | `Sailors` function: the master sailor list, sends it to the boats, copies sailors from a boat |
+| `node-red/src/sailors-page.vue` | `Sailors page` template: the Add a sailor form, the boats' copy status, the list |
 | `node-red/settings.js` | Node-RED settings: logins from environment variables, refuses to start without one |
 | `node-red/coach.env.example` | The login and secret, copied to `~/.node-red/coach.env` on the VM |
 | `node-red/coach-nodered.service` | systemd service, so Node-RED runs all the time and starts on boot |
@@ -92,6 +94,40 @@ on each boat; this page asks for it.
   read `dinghy_summary` (for the charts; see "Session requests from the coach"
   in `node-red/README.md`).
 
+## The Sailors page
+
+`http://<vm>:1880/dashboard/sailors` (or the menu). The list of sailors the
+boat screens' SAILOR picker shows.
+
+- **Add a sailor**: type the full name and email, pick the role (Sailor by
+  default; only sailors show on the boats) and press **Add**. The user ID is
+  the next free number and the date added is now. An email can only be used
+  once.
+- The list is sent retained on `sailcoach/users`, so every boat copies it into
+  its own Postgres `users` table with the same user ID, also a boat that is
+  offline now (it gets it when it next connects). A new sailor shows on a boat
+  the next time SAILOR is pressed there.
+- **Boats**: each boat's copy: **Up to date (n users)**, **Copying the new
+  list…**, **Offline** (gets it when it comes online), or the Postgres error.
+  A sailor whose user ID or email is already someone else in that boat's
+  database is not copied and is named here; fix that row in pgAdmin on the
+  boat.
+- **Copy from boat**: the first time, bring in the sailors already in a boat's
+  Postgres (added in pgAdmin before this page). They keep their user IDs, so
+  their old sessions stay theirs. Do it once per boat that has its own
+  sailors. From then on, add sailors here rather than in pgAdmin.
+- A new user ID is always above every ID any boat has reported, so it never
+  takes the number of someone a boat already has.
+- Changing or removing a sailor is not on the page yet (do it in pgAdmin on
+  each boat; the next copy puts back a name or role changed only on a boat).
+
+The list is saved on the VM in `~/.node-red/context/` (the `file` context
+store in `settings.js`), so it survives a restart. If you run Node-RED with
+your own settings file, add
+`contextStorage: { default: { module: "memory" }, file: { module: "localfilesystem" } }`
+to it; without that the list is brought back from the broker's retained
+`sailcoach/users` after a restart.
+
 A boat appears on its first message, so nothing is set up per boat. Data age
 is measured from when the VM received the message, so a Pi with a wrong clock
 still shows the right age.
@@ -116,7 +152,8 @@ node-red`, Node.js from NodeSource). No Docker. Commands run on the VM over SSH.
    steps 4, 5 and 9, add the logins to your own `~/.node-red/settings.js`:
    `adminAuth` for the editor, plus
    `httpNodeAuth: {user:"coach", pass:"<same $2b$... hash>"}` for the
-   dashboard. Then restart Node-RED.
+   dashboard, and the `contextStorage` line from "The Sailors page". Then
+   restart Node-RED.
 3. **Install Dashboard 2** into your Node-RED folder:
    ```bash
    cd ~/.node-red && npm install @flowfuse/node-red-dashboard@1.33.0
@@ -186,6 +223,8 @@ Expected:
 - Unplug the real Pi's network: its card goes Late, then Lost, and within
   about 45 s Offline, while the others stay Live.
 - Ctrl+C on the simulator: its three boats go Offline at once.
+- On the Sailors page, each fake boat shows **Up to date** once you add a
+  sailor (it copies the list like a real Pi).
 - On the Sessions page, each fake boat answers with three made-up past
   sessions and their charts, plus any session you stop with the buttons.
 - The fake boats obey the start and stop buttons like a real Pi. Press
@@ -195,4 +234,4 @@ Expected:
 
 To remove a fake boat that stays on the page, clear its retained topics:
 `mosquitto_pub -h <broker> -u <user> -P <password> -t sailcoach/unit02/status -r -n`
-(and the same for `session` and `race/state`), then restart the coach Node-RED (`sudo systemctl restart coach-nodered`).
+(and the same for `session`, `race/state` and `users/synced`), then restart the coach Node-RED (`sudo systemctl restart coach-nodered`).

@@ -10,7 +10,9 @@ Each fake boat publishes the same topics a real Pi sends to the Azure broker:
 The fake boats also obey the coach's start / stop / countdown buttons on
 sailcoach/race/cmd, the same way a real Pi's "Race control" does, and answer
 the coach's Sessions page (sailcoach/<unit>/request) with made-up past
-sessions, the way a real Pi answers from its InfluxDB.
+sessions, the way a real Pi answers from its InfluxDB. They copy the coach's
+sailor list (sailcoach/users) like a real Pi and answer on
+sailcoach/<unit>/users/synced; "Copy from boat" gets back only that list.
 
 The boats sail laps of an oval around CENTER_LAT / CENTER_LON, each at its
 own speed and starting point, so they spread out on the map.
@@ -84,6 +86,7 @@ class FakeBoat:
                                              start, random.randint(1500, 4500)))
         self.gun_at = None
         self.ended = None
+        self.users = []          # the coach's sailor list, copied from sailcoach/users
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"fleet-sim-{unit}")
         if USER:
             self.client.username_pw_set(USER, PASSWORD)
@@ -92,7 +95,8 @@ class FakeBoat:
 
     def connect(self) -> None:
         self.client.on_connect = lambda c, *_: c.subscribe([("sailcoach/race/cmd", 1),
-                                                            (f"sailcoach/{self.unit}/request", 1)])
+                                                            (f"sailcoach/{self.unit}/request", 1),
+                                                            ("sailcoach/users", 1)])
         self.client.on_message = self.on_command
         self.client.connect(HOST, PORT, keepalive=30)
         self.client.loop_start()
@@ -135,6 +139,8 @@ class FakeBoat:
             out["sessions"] = self.history
             if self.running():
                 out["running"] = {"session_id": self.session_id, "started_at": int(self.started * 1000)}
+        elif req.get("type") == "users":
+            out["users"] = self.users
         elif req.get("type") == "session":
             s = next((h for h in self.history if h["session_id"] == req.get("session_id")), None)
             if not s:
@@ -156,10 +162,23 @@ class FakeBoat:
         self.client.publish(f"sailcoach/{self.unit}/response/{rid}", json.dumps(out), qos=1)
         print(f"  {self.unit}: answered {req.get('type')} request {rid}")
 
+    def copy_users(self, msg: dict) -> None:
+        """Like the Pi's "Sailors from coach": keep the list, report the copy."""
+        users = [u for u in msg.get("users", []) if isinstance(u, dict)]
+        self.users = users
+        self.pub("users/synced", {"device_id": self.unit, "version": msg.get("version", 0), "count": len(users),
+                                  "copied": len(users), "clashes": [],
+                                  "max_user_id": max([int(u.get("user_id", 0)) for u in users] or [0]),
+                                  "t": int(time.time() * 1000)}, retain=True)
+        print(f"  {self.unit}: copied {len(users)} users")
+
     def on_command(self, _client, _userdata, message) -> None:
         try:
             c = json.loads(message.payload)
         except ValueError:
+            return
+        if message.topic == "sailcoach/users":
+            self.copy_users(c)
             return
         if message.topic.endswith("/request"):
             self.answer(c)
