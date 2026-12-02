@@ -212,8 +212,15 @@ are not valid are omitted:
 ```
 
 `sensor_deg` is the uncalibrated AS5600 angle. `angle_deg` is the angle after
-the north calibration, `(raw - north_raw + 360) % 360`, worked out in raw
-counts. Node-RED uses `angle_deg`.
+the north calibration, `(raw - north_raw + 360) % 360`, then smoothed. Node-RED
+uses `angle_deg`; `raw` and `sensor_deg` are not smoothed.
+
+The vane is read at 50 Hz. Each reading goes through a 1° deadband and an
+exponential moving average (alpha 0.05, about 0.4 s) that goes the short way
+round the circle, so 359° to 1° is a 2° step. The settings are the `VANE_*`
+constants near the top of `src/main.cpp`; they were tuned with
+`firmware/wind-vane/vane-tuning`, so tune there and copy the numbers across.
+The AS5600 DIR pin must be wired to GND, or the reading jumps around.
 
 When the vane is invalid, only `valid:false` and `uptime_ms` are sent.
 
