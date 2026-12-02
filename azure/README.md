@@ -34,7 +34,8 @@ Pi (unit01..04) ──MQTT──► Azure Mosquitto (container) ◄──MQTT─
   heading, with its unit name and a 10-minute trail in its own colour.
   Lost or offline boats turn grey. **Fit all boats** zooms to the fleet,
   **Clear trails** clears every trail.
-- **A card per boat** (same colour as its marker): sailor and boat, speed,
+- **A card per boat** (same colour as its marker): sailor (or "No sailor
+  picked") and boat, speed,
   heading, heel, boom, wind vane, the session (running with its timer, or
   stopped), sensor health (gateway, hull, boom, vane, GPS), boom battery and
   data age.
@@ -43,6 +44,12 @@ Pi (unit01..04) ──MQTT──► Azure Mosquitto (container) ◄──MQTT─
   or Offline card fades and shows its last values.
 - **Recent events**: session starts and stops, countdowns, and every button
   the coach pressed.
+- **Sailors first**: a boat's Start button, and **Start all**, stay greyed out
+  until every online boat that would start has a sailor picked on its screen
+  (the page names the boats it is waiting for). The VM also checks before
+  sending, and each Pi refuses a start without a sailor ("did not start: no
+  sailor picked" in Recent events). Offline boats don't hold up Start all.
+  `tools/fleet-sim` with `NO_SAILOR_UNIT=unit03` makes a boat with no sailor.
 - **Start and stop** (phase 3):
   - The **All boats** bar at the top: pick **Start now** or a countdown
     (10 s, 30 s, 1 min, 3 min, 5 min), then **Start all** or **Stop all**.
@@ -74,7 +81,7 @@ on each boat; this page asks for it.
 - Pick a boat and press **Get sessions**. The boat answers with its finished
   sessions (newest first): start time, length, distance, average and top
   speed, average and largest heel, and sailor. A session that is running now
-  is mentioned above the table.
+  is mentioned above the table. **Sailor** filters the list by sailor.
 - **View** asks the boat for that session's 10-second data and draws speed,
   heel and boom against time. **Download CSV** saves those points.
 - Answers are kept on the VM until Node-RED restarts, so switching boats or

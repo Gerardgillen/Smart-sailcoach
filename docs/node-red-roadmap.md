@@ -138,8 +138,10 @@ Topics stay under `sailcoach/` (not the PDF's `fleet/`).
   demo: the coach can type in the wind direction (`sailcoach/wind`, used when
   the vane is down), and the boat screen uses the GPS simulator when the real
   GPS has no fix.
-- Azure phase 5: the coach enters the sailor list; sailors pick their name on
-  the boat screen; each Pi stores it in its Postgres.
+- Azure phase 5 (done): sailors are added in pgAdmin on each Pi and picked on
+  the boat screen; no start (screen or coach) until every boat has one; the
+  sailor is saved with the session in Postgres and shown on the Fleet and
+  Sessions pages.
 - Azure phase 6: one broker login per unit, access rules, TLS on 8883.
 
 ## Decisions (Gerard, 24 Nov 2026)

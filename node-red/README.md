@@ -120,6 +120,10 @@ InfluxDB while a session is running.
   session starts. The coach's Fleet page sends these (see `azure/README.md`).
 - Pressing START while a session is running is ignored, so the screen and the
   coach can't start two at once.
+- **A sailor must be picked first.** START and COUNTDOWN (from the screen or
+  the coach) are refused until a sailor is picked on the boat screen; the Pi
+  then sends a `start_refused` event (`reason: "no sailor picked"`) to the
+  coach instead. See "Sailor" below.
 - The session ID is made on the Pi: `<DEVICE_ID>_<YYYYMMDD>_<HHMMSS>` in UTC,
   for example `unit01_20261124_201530`.
 - The state is published retained on `sailcoach/<DEVICE_ID>/session`
@@ -131,6 +135,21 @@ InfluxDB while a session is running.
 - `Race control` output 3 sends a `session_start` / `session_stop` event for
   the InfluxDB Store node (and `countdown` / `countdown_cancel`, which carry no
   session, so they are not written to InfluxDB but do reach the coach).
+
+### Sailor
+
+The **SAILOR** button on the boat screen opens a list of the sailors in the
+Pi's Postgres (`users` with role `sailor`; add them in pgAdmin). The `Sailor`
+node answers the screen's `{"cmd":"sailors"}` from Postgres (`Read sailors
+(Postgres)`) and keeps the pick (`{"cmd":"set_sailor","user_id","name"}`) in
+global `sailor`. It stays picked for the next session until it is changed, and
+cannot change during a countdown or race. The screen remembers it too and hands
+it back after a Node-RED restart.
+
+`Race control` copies it into the session (`sailor`, `user_id`), so it is saved
+with the session in Postgres (`sessions.user_id`), tags the InfluxDB data
+(`sailor`), and is sent to the coach in `live` (`sailor`, `sailor_id`; missing
+when none is picked).
 
 Set the kit ID once per Pi with the `DEVICE_ID` environment variable on the
 Node-RED container (for example `DEVICE_ID=unit01` in
@@ -147,8 +166,8 @@ running** (see Sessions). A `store tick 0.2 s` inject flushes the averages.
 | `dinghy_raw` | 14 days | `Store (InfluxDB)` output 1, via the `dinghy_raw` batch node |
 | `dinghy_summary` | forever | `Store (InfluxDB)` output 2 (`session_summary`) and the InfluxDB task in `influx/summary_10s.flux` (`summary_10s`) |
 
-Every point is tagged `device_id`, `session_id`, `boat_id` and `sailor`
-(`unknown` until phase 3), plus `coach_session` when the coach sent one.
+Every point is tagged `device_id`, `session_id`, `boat_id` and `sailor` (the
+name picked on the boat screen), plus `coach_session` when the coach sent one.
 
 | Measurement | Fields | Rate | Written when |
 | --- | --- | --- | --- |
@@ -185,7 +204,7 @@ its `azure clean up` node are gone.
 
 | Topic | Retained | Rate | Contents |
 | --- | --- | --- | --- |
-| `sailcoach/<DEVICE_ID>/live` | no | 1 s | `ts`, `device_id`, `boat_id`, `sailor`, `session_id` (while running), `session_state`, `lat`, `lon`, `sog_kn`, `cog_deg`, `sats`, `source` (`gps`/`sim`), `heading_deg`, `heel_deg`, `pitch_deg`, `boom_deg`, `vane_deg` (-180..180, mean of the last second) |
+| `sailcoach/<DEVICE_ID>/live` | no | 1 s | `ts`, `device_id`, `boat_id`, `sailor`, `sailor_id` (both missing when no sailor is picked), `session_id` (while running), `session_state`, `lat`, `lon`, `sog_kn`, `cog_deg`, `sats`, `source` (`gps`/`sim`), `heading_deg`, `heel_deg`, `pitch_deg`, `boom_deg`, `vane_deg` (-180..180, mean of the last second) |
 | `sailcoach/<DEVICE_ID>/status` | yes | 10 s, and at once when a sensor comes or goes | `online`, `ts`, `gateway_online`, `hull_ok`, `boom_ok`, `vane_ok`, `gps_fix`, `gps_source`, `wifi_rssi_dbm`, `hull_hz`, `boom_hz`, `boom_battery_v`, `session_state` |
 | `sailcoach/<DEVICE_ID>/session` | yes | on change, re-sent every 60 s | same as on the Pi broker (see Sessions) |
 | `sailcoach/<DEVICE_ID>/race/state` | yes | on change, re-sent every 60 s | same as on the Pi broker |

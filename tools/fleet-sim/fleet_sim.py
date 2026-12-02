@@ -54,6 +54,8 @@ UNITS = [u.strip() for u in os.getenv("UNITS", "unit02,unit03,unit04").split(","
 CENTER_LAT = float(os.getenv("CENTER_LAT", "53.2950"))
 CENTER_LON = float(os.getenv("CENTER_LON", "-6.1300"))
 FLAKY_UNIT = os.getenv("FLAKY_UNIT", UNITS[-1] if UNITS else "")
+# A boat with no sailor picked: it refuses starts, like a real Pi (test the coach's start gate)
+NO_SAILOR_UNIT = os.getenv("NO_SAILOR_UNIT", "")
 
 SAILORS = ["aoife", "cian", "niamh", "oisin", "saoirse", "fionn"]
 LAP_A_M, LAP_B_M = 450.0, 220.0       # oval half-length and half-width
@@ -67,12 +69,13 @@ def iso(t: float) -> str:
 class FakeBoat:
     def __init__(self, unit: str, index: int):
         self.unit = unit
-        self.sailor = SAILORS[index % len(SAILORS)]
+        self.sailor = None if unit == NO_SAILOR_UNIT else SAILORS[index % len(SAILORS)]
+        self.sailor_id = None if self.sailor is None else 100 + index
         self.speed_kn = 3.5 + 1.2 * index + random.uniform(-0.3, 0.3)
         self.angle = index * 2 * math.pi / max(1, len(UNITS))   # start spread round the oval
         self.started = time.time() - random.randint(60, 900)
         self.session_id = f"{unit}_{datetime.now(timezone.utc):%Y%m%d}_sim"
-        self.race_state = "racing"      # idle / countdown / racing / finished
+        self.race_state = "idle" if self.sailor is None else "racing"   # idle / countdown / racing / finished
         # three made-up finished sessions on earlier days, newest first
         self.history = []
         for d in (1, 2, 4):
@@ -165,7 +168,9 @@ class FakeBoat:
             return
         cmd, by, now = str(c.get("cmd", "")).lower(), c.get("source", "shore"), time.time()
         cmd = {"session_start": "start", "session_stop": "stop"}.get(cmd, cmd)
-        if cmd == "start" and not self.running():
+        if cmd in ("start", "countdown") and not self.running() and self.sailor is None:
+            self.event("start_refused", by=by, reason="no sailor picked")
+        elif cmd == "start" and not self.running():
             self.start_session(now, by, "start")
         elif cmd == "countdown" and not self.running():
             secs = min(600, max(1, float(c.get("seconds") or 10)))
@@ -218,6 +223,7 @@ class FakeBoat:
         sog = max(0.0, self.speed_kn + random.uniform(-0.4, 0.4))
         self.pub("live", {
             "ts": iso(now), "device_id": self.unit, "boat_id": self.unit, "sailor": self.sailor,
+            "sailor_id": self.sailor_id,
             "session_id": self.session_id if self.running() else None,
             "session_state": "running" if self.running() else "stopped",
             "lat": round(lat, 6), "lon": round(lon, 6), "sog_kn": round(sog, 2),

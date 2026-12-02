@@ -6,9 +6,10 @@
                 <option :value="0">Start now</option>
                 <option v-for="s in countdowns" :key="s" :value="s">{{ s < 60 ? s + ' s' : (s / 60) + ' min' }} countdown</option>
             </select>
-            <button type="button" class="cf-go" @click="startBoat('all')" :disabled="!liveCount">Start all</button>
+            <button type="button" class="cf-go" @click="startBoat('all')" :disabled="!liveCount || noSailor.length > 0">Start all</button>
             <button type="button" class="cf-stop" @click="stopBoat('all')" :disabled="!anyActive">Stop all</button>
-            <span class="cf-quiet">Boats that are offline when you press a button do not get it.</span>
+            <span v-if="noSailor.length" class="cf-warn-text">Waiting for a sailor on {{ noSailor.join(', ') }}: pick one on the boat screen.</span>
+            <span v-else class="cf-quiet">Boats that are offline when you press a button do not get it.</span>
             <span class="cf-wind">
                 <span class="cf-race-label">Wind from</span>
                 <input type="number" min="0" max="359" step="1" v-model="windInput" placeholder="°" @keyup.enter="setWind" />°
@@ -40,7 +41,7 @@
                 <div class="cf-card-head">
                     <div>
                         <div class="cf-unit"><span class="cf-swatch" :style="{ background: colour(b.unit) }"></span>{{ b.unit.toUpperCase() }}</div>
-                        <div class="cf-who">{{ b.sailor }} · {{ b.boat_id }}</div>
+                        <div class="cf-who"><span v-if="b.sailor">{{ b.sailor }}</span><span v-else class="cf-warn-text">No sailor picked</span> · {{ b.boat_id }}</div>
                     </div>
                     <span :class="['cf-pill', b.link]">{{ linkText(b) }}</span>
                 </div>
@@ -72,7 +73,8 @@
                     <button v-else-if="b.session_state === 'running'" type="button" class="cf-small cf-stop"
                             @click="stopBoat(b.unit)" :disabled="!reachable(b)">Stop</button>
                     <button v-else type="button" class="cf-small cf-go"
-                            @click="startBoat(b.unit)" :disabled="!reachable(b)">Start{{ countdownS ? ' (' + countdownLabel + ')' : '' }}</button>
+                            @click="startBoat(b.unit)" :disabled="!reachable(b) || !b.sailor"
+                            :title="b.sailor ? '' : 'Pick a sailor on the boat screen first'">Start{{ countdownS ? ' (' + countdownLabel + ')' : '' }}</button>
                 </div>
                 <div v-if="b.pending" :class="['cf-pending', b.pending.no_reply ? 'bad' : '']">
                     {{ b.pending.no_reply ? 'No reply from the boat to ' + b.pending.cmd : 'Sent ' + b.pending.cmd + ', waiting for the boat…' }}
@@ -115,6 +117,11 @@ export default {
     computed: {
         liveCount() { return this.boats.filter(b => b.link === "ok" || b.link === "late").length; },
         windValid() { const d = Number(this.windInput); return this.windInput !== "" && Number.isFinite(d) && d >= 0 && d < 360; },
+        // online boats that would start but have no sailor picked
+        noSailor() {
+            return this.boats.filter(b => this.reachable(b) && b.race_state !== "racing" && !b.sailor)
+                             .map(b => b.unit.toUpperCase());
+        },
         anyActive() { return this.boats.some(b => this.reachable(b) && (b.race_state === "countdown" || b.session_state === "running")); },
         countdownLabel() { const s = this.countdownS; return s < 60 ? s + " s" : (s / 60) + " min"; },
         hasPositions() { return this.boats.some(b => Number.isFinite(b.lat) && Number.isFinite(b.lon)); }
@@ -209,6 +216,8 @@ export default {
             }
             if (e.type === "countdown") return "countdown started" + (Number.isFinite(e.seconds) ? " (" + e.seconds + " s)" : "") + (e.by ? " (" + e.by + ")" : "");
             if (e.type === "countdown_cancel") return "countdown cancelled" + (e.by ? " (" + e.by + ")" : "");
+            if (e.type === "start_refused") return "did not start: " + (e.reason || "refused") + (e.by ? " (" + e.by + ")" : "");
+            if (e.type === "start_blocked") return "start not sent: no sailor on " + (e.missing || []).join(", ");
             if (e.type.indexOf("coach_") === 0) {
                 const to = e.boat === "all" ? "all boats" : e.boat;
                 if (e.type === "coach_countdown") return "sent a " + e.seconds + " s countdown to " + to;
@@ -315,6 +324,7 @@ export default {
 </script>
 
 <style>
+.cf-warn-text { color: #d97706; font-weight: 600; }
 .cf { font: 14px/1.35 system-ui, sans-serif; color: #102a43; }
 .cf-race { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; padding: 8px 10px; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; }
 .cf-race-label { font-weight: 700; }

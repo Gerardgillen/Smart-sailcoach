@@ -107,6 +107,16 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: non
 .race[data-state="countdown"] .race-timer { color: var(--warn); }
 .race[data-state="finished"] .race-state { background: var(--accent); color: var(--btn-text); }
 
+.sailor-btn {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.6rem;
+  height: 2.6rem; margin-top: 0.3rem; padding: 0 0.8rem; border-radius: 0.5rem;
+  border: 2px solid var(--line); background: var(--surface-2); color: var(--text);
+}
+.sailor-btn .label { font-size: 0.8rem; color: var(--muted); letter-spacing: 0.1em; }
+.sailor-btn b { font-size: 1.15rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sailor-btn.missing { border-color: var(--warn); }
+.sailor-btn.missing b { color: var(--warn); }
+.sailor-btn:disabled { opacity: 0.6; }
 .race-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 0.35rem; }
 .btn {
   position: relative; overflow: hidden;
@@ -206,17 +216,7 @@ body.nolink #app { opacity: 0.45; }
   padding: 1.1rem; display: grid; gap: 0.8rem;
 }
 .identity-card h2 { font-size: 1.3rem; }
-.identity-table {
-  display: grid; grid-template-columns: 8rem 1fr; align-items: center; gap: 0.7rem 0.6rem;
-}
-.identity-table label { color: var(--muted); font-size: 0.95rem; }
-.identity-table input {
-  width: 100%; height: 3rem; border: 2px solid var(--line); border-radius: 0.4rem;
-  background: var(--surface); color: var(--text); font: 700 1.1rem "Barlow SC", sans-serif;
-  padding: 0 0.7rem; cursor: text;
-  -webkit-user-select: text; user-select: text;
-}
-.identity-table input:focus { outline: none; border-color: var(--accent); }
-.identity-error { color: var(--stop); font-size: 0.9rem; }
-.identity-error[hidden] { display: none; }
-.identity-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.sailor-list { display: grid; gap: 0.5rem; max-height: 27rem; overflow-y: auto; }
+.sailor-list .btn { width: 100%; text-transform: none; }
+.sailor-list .btn.picked { background: var(--accent); border-color: var(--accent); color: var(--btn-text); }
+

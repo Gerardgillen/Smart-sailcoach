@@ -33,6 +33,7 @@
       <div class="race-sub">
         <span>DIST <b class="num" id="raceDist">0.00</b> nm</span>
       </div>
+      <button class="sailor-btn" id="btnSailor"><span class="label">SAILOR</span><b id="sailorName">TAP TO PICK</b></button>
       <div class="race-buttons">
         <button class="btn btn-start" id="btnStart" disabled>START</button>
         <button class="btn btn-stop hold" id="btnStop" disabled><span class="fill"></span><span class="lbl">HOLD STOP</span></button>
@@ -103,7 +104,6 @@
       <button class="btn sheet-btn" id="btnTheme">Switch to day mode</button>
       <button class="btn sheet-btn" id="btnDemo">Turn demo data on</button>
       <button class="btn sheet-btn" id="btnReload">Reload display</button>
-      <button class="btn sheet-btn" id="btnIdentity">Device &amp; user</button>
       <button class="btn sheet-btn" id="btnNorth">Set North (0°)</button>
       <p class="sheet-info" id="northInfo">Point the vane at north (0°), then tap twice.</p>
       <p class="sheet-info">Node-RED: <span id="wsInfo">-</span></p>
@@ -112,20 +112,13 @@
     </div>
   </div>
 
-  <div class="identity-sheet" id="identitySheet" hidden>
-    <div class="identity-card" role="dialog" aria-modal="true" aria-labelledby="identityTitle">
-      <h2 id="identityTitle">Device &amp; user</h2>
-      <div class="identity-table">
-        <label for="deviceId">Device ID</label>
-        <input id="deviceId" name="deviceId" type="text" inputmode="numeric" pattern="[0-9]+" autocomplete="off" maxlength="32" placeholder="Numbers only">
-        <label for="userName">User name</label>
-        <input id="userName" name="userName" type="text" pattern="[a-z]+(?: [a-z]+)*" autocomplete="name" maxlength="64" placeholder="Lowercase name">
-      </div>
-      <p class="identity-error" id="identityError" role="alert" hidden></p>
-      <div class="identity-actions">
-        <button class="btn sheet-btn" id="btnIdentityCancel">Cancel</button>
-        <button class="btn sheet-btn sheet-close" id="btnIdentityConfirm">Confirm</button>
-      </div>
+  <!-- Sailor picker: names come from the Pi's Postgres (users table) -->
+  <div class="identity-sheet" id="sailorSheet" hidden>
+    <div class="identity-card" role="dialog" aria-modal="true" aria-labelledby="sailorTitle">
+      <h2 id="sailorTitle">Who is sailing?</h2>
+      <div class="sailor-list" id="sailorList"></div>
+      <p class="sheet-info" id="sailorInfo">Loading sailors...</p>
+      <button class="btn sheet-btn" id="btnSailorCancel">Cancel</button>
     </div>
   </div>
 
