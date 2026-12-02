@@ -1179,7 +1179,7 @@
         "type": "function",
         "z": "4808780c7bdb5d4f",
         "name": "Session request",
-        "func": "// ================================================================\n// SESSION REQUEST - the coach asks this boat for its past sessions\n// ================================================================\n// In (Azure, sailcoach/<DEVICE_ID>/request), not retained:\n//   {\"req_id\":\"k3x9\",\"type\":\"sessions\",\"days\":90}\n//        -> the list of finished sessions, from Postgres (sessions + session_summaries)\n//   {\"req_id\":\"k3x9\",\"type\":\"session\",\"session_id\":\"unit01_20261126_101500\",\n//    \"from\":<epoch ms>,\"to\":<epoch ms>}\n//        -> that session's 10 s summary points (summary_10s), for its charts\n// The answer goes back on sailcoach/<DEVICE_ID>/response/<req_id>.\n// Data stays on the boat: only what the coach asks for is sent.\n//\n// Output 1: msg.query (Flux) for \"Read summaries\" (influxdb in)\n// Output 2: an error answer straight to Azure\n// Output 3: msg.query + msg.params (SQL) for \"Read sessions (Postgres)\"\n//\n// LIST_FROM = \"influx\" reads the list from InfluxDB's session_summary instead\n// (as before Postgres), for a Pi without Postgres.\n\nconst DEVICE_ID = env.get(\"DEVICE_ID\") || env.get(\"BOAT_ID\") || \"unit01\";\nconst BUCKET = \"dinghy_summary\";\nconst MAX_SESSIONS = 100;\nconst MAX_POINTS = 2000;           // 10 s points: about 5.5 hours\nconst LIST_FROM = \"postgres\";      // or \"influx\"\n\nconst parts = String(msg.topic || \"\").split(\"/\");\nif (parts[1] !== DEVICE_ID) return null;           // for another boat\n\nlet p = msg.payload;\nif (typeof p === \"string\") { try { p = JSON.parse(p); } catch (e) { p = null; } }\nif (!p || typeof p !== \"object\") return null;\nconst reqId = String(p.req_id || \"\").replace(/[^A-Za-z0-9_-]/g, \"\").slice(0, 40);\nif (!reqId) return null;\n\nfunction fail(why) {\n    node.warn(\"coach request \" + reqId + \": \" + why);\n    return [null, { topic: \"sailcoach/\" + DEVICE_ID + \"/response/\" + reqId, qos: 1, retain: false,\n                    payload: { req_id: reqId, ok: false, type: p.type, device_id: DEVICE_ID, error: why, t: Date.now() } }];\n}\nconst iso = ms => new Date(ms).toISOString();\n\nlet query;\nif (p.type === \"sessions\" && LIST_FROM === \"postgres\") {\n    const days = Math.min(3650, Math.max(1, Math.round(Number(p.days) || 90)));\n    // Times are stored as UTC without a time zone; epoch ms for the coach page\n    msg.query = `SELECT s.session_id,\n       extract(epoch FROM s.started_at)::float8 * 1000 AS started_ms,\n       extract(epoch FROM s.ended_at)::float8 * 1000 AS ended_ms,\n       b.boat_name, u.full_name AS sailor, s.session_label,\n       ss.duration_s, ss.distance_nm, ss.avg_speed_knots, ss.top_speed_knots,\n       ss.avg_heel_deg, ss.max_heel_deg, ss.avg_pitch_deg, ss.avg_heading_deg,\n       ss.avg_boom_angle_deg, ss.avg_wind_angle_deg\n  FROM sessions s\n  LEFT JOIN session_summaries ss ON ss.session_id = s.session_id\n  LEFT JOIN boats b ON b.boat_id = s.boat_id\n  LEFT JOIN users u ON u.user_id = s.user_id\n WHERE s.device_id = $1 AND s.ended_at IS NOT NULL\n   AND s.started_at > (now() AT TIME ZONE 'UTC') - make_interval(days => $2)\n ORDER BY s.started_at DESC\n LIMIT ${MAX_SESSIONS}`;\n    msg.params = [DEVICE_ID, days];\n    msg.req = { req_id: reqId, type: p.type, source: \"postgres\", at: Date.now() };\n    node.status({ fill: \"blue\", shape: \"dot\", text: \"sessions (Postgres)\" });\n    return [null, null, msg];\n} else if (p.type === \"sessions\") {\n    const days = Math.min(3650, Math.max(1, Math.round(Number(p.days) || 90)));\n    query = `from(bucket: \"${BUCKET}\")\n  |> range(start: -${days}d)\n  |> filter(fn: (r) => r._measurement == \"session_summary\" and r.device_id == \"${DEVICE_ID}\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> sort(columns: [\"_time\"], desc: true)\n  |> limit(n: ${MAX_SESSIONS})`;\n} else if (p.type === \"session\") {\n    const sid = String(p.session_id || \"\");\n    if (!/^[A-Za-z0-9_-]{1,64}$/.test(sid)) return fail(\"bad session_id\");\n    const from = Number(p.from), to = Number(p.to);\n    // a margin either side; without times, look back a year\n    const range = Number.isFinite(from) && Number.isFinite(to) && to > from\n        ? `start: ${iso(from - 120000)}, stop: ${iso(to + 120000)}` : \"start: -365d\";\n    query = `from(bucket: \"${BUCKET}\")\n  |> range(${range})\n  |> filter(fn: (r) => r._measurement == \"summary_10s\" and r.device_id == \"${DEVICE_ID}\" and r.session_id == \"${sid}\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> sort(columns: [\"_time\"])\n  |> limit(n: ${MAX_POINTS})`;\n} else {\n    return fail(\"unknown request type\");\n}\n\nmsg.query = query;\nmsg.req = { req_id: reqId, type: p.type, session_id: p.session_id || null, at: Date.now() };\nnode.status({ fill: \"blue\", shape: \"dot\", text: p.type + \" \" + (p.session_id || \"\") });\nreturn [msg, null, null];\n",
+        "func": "// ================================================================\n// SESSION REQUEST - the coach asks this boat for its past sessions\n// ================================================================\n// In (Azure, sailcoach/<DEVICE_ID>/request), not retained:\n//   {\"req_id\":\"k3x9\",\"type\":\"sessions\",\"days\":90}\n//        -> the list of finished sessions, from Postgres (sessions + session_summaries)\n//   {\"req_id\":\"k3x9\",\"type\":\"session\",\"session_id\":\"unit01_20261126_101500\",\n//    \"from\":<epoch ms>,\"to\":<epoch ms>}\n//        -> that session's 10 s summary points (summary_10s), for its charts\n//   {\"req_id\":\"k3x9\",\"type\":\"users\"}\n//        -> every user in Postgres, for the coach's Sailors page (\"Copy from boat\")\n// The answer goes back on sailcoach/<DEVICE_ID>/response/<req_id>.\n// Data stays on the boat: only what the coach asks for is sent.\n//\n// Output 1: msg.query (Flux) for \"Read summaries\" (influxdb in)\n// Output 2: an error answer straight to Azure\n// Output 3: msg.query + msg.params (SQL) for \"Read sessions (Postgres)\"\n//\n// LIST_FROM = \"influx\" reads the list from InfluxDB's session_summary instead\n// (as before Postgres), for a Pi without Postgres.\n\nconst DEVICE_ID = env.get(\"DEVICE_ID\") || env.get(\"BOAT_ID\") || \"unit01\";\nconst BUCKET = \"dinghy_summary\";\nconst MAX_SESSIONS = 100;\nconst MAX_POINTS = 2000;           // 10 s points: about 5.5 hours\nconst LIST_FROM = \"postgres\";      // or \"influx\"\n\nconst parts = String(msg.topic || \"\").split(\"/\");\nif (parts[1] !== DEVICE_ID) return null;           // for another boat\n\nlet p = msg.payload;\nif (typeof p === \"string\") { try { p = JSON.parse(p); } catch (e) { p = null; } }\nif (!p || typeof p !== \"object\") return null;\nconst reqId = String(p.req_id || \"\").replace(/[^A-Za-z0-9_-]/g, \"\").slice(0, 40);\nif (!reqId) return null;\n\nfunction fail(why) {\n    node.warn(\"coach request \" + reqId + \": \" + why);\n    return [null, { topic: \"sailcoach/\" + DEVICE_ID + \"/response/\" + reqId, qos: 1, retain: false,\n                    payload: { req_id: reqId, ok: false, type: p.type, device_id: DEVICE_ID, error: why, t: Date.now() } }];\n}\nconst iso = ms => new Date(ms).toISOString();\n\nlet query;\nif (p.type === \"users\") {\n    msg.query = `SELECT user_id, full_name, email, role,\n       extract(epoch FROM created_at)::float8 * 1000 AS created_ms\n  FROM users ORDER BY user_id`;\n    msg.params = [];\n    msg.req = { req_id: reqId, type: p.type, source: \"postgres\", at: Date.now() };\n    node.status({ fill: \"blue\", shape: \"dot\", text: \"users (Postgres)\" });\n    return [null, null, msg];\n}\nif (p.type === \"sessions\" && LIST_FROM === \"postgres\") {\n    const days = Math.min(3650, Math.max(1, Math.round(Number(p.days) || 90)));\n    // Times are stored as UTC without a time zone; epoch ms for the coach page\n    msg.query = `SELECT s.session_id,\n       extract(epoch FROM s.started_at)::float8 * 1000 AS started_ms,\n       extract(epoch FROM s.ended_at)::float8 * 1000 AS ended_ms,\n       b.boat_name, u.full_name AS sailor, s.session_label,\n       ss.duration_s, ss.distance_nm, ss.avg_speed_knots, ss.top_speed_knots,\n       ss.avg_heel_deg, ss.max_heel_deg, ss.avg_pitch_deg, ss.avg_heading_deg,\n       ss.avg_boom_angle_deg, ss.avg_wind_angle_deg\n  FROM sessions s\n  LEFT JOIN session_summaries ss ON ss.session_id = s.session_id\n  LEFT JOIN boats b ON b.boat_id = s.boat_id\n  LEFT JOIN users u ON u.user_id = s.user_id\n WHERE s.device_id = $1 AND s.ended_at IS NOT NULL\n   AND s.started_at > (now() AT TIME ZONE 'UTC') - make_interval(days => $2)\n ORDER BY s.started_at DESC\n LIMIT ${MAX_SESSIONS}`;\n    msg.params = [DEVICE_ID, days];\n    msg.req = { req_id: reqId, type: p.type, source: \"postgres\", at: Date.now() };\n    node.status({ fill: \"blue\", shape: \"dot\", text: \"sessions (Postgres)\" });\n    return [null, null, msg];\n} else if (p.type === \"sessions\") {\n    const days = Math.min(3650, Math.max(1, Math.round(Number(p.days) || 90)));\n    query = `from(bucket: \"${BUCKET}\")\n  |> range(start: -${days}d)\n  |> filter(fn: (r) => r._measurement == \"session_summary\" and r.device_id == \"${DEVICE_ID}\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> sort(columns: [\"_time\"], desc: true)\n  |> limit(n: ${MAX_SESSIONS})`;\n} else if (p.type === \"session\") {\n    const sid = String(p.session_id || \"\");\n    if (!/^[A-Za-z0-9_-]{1,64}$/.test(sid)) return fail(\"bad session_id\");\n    const from = Number(p.from), to = Number(p.to);\n    // a margin either side; without times, look back a year\n    const range = Number.isFinite(from) && Number.isFinite(to) && to > from\n        ? `start: ${iso(from - 120000)}, stop: ${iso(to + 120000)}` : \"start: -365d\";\n    query = `from(bucket: \"${BUCKET}\")\n  |> range(${range})\n  |> filter(fn: (r) => r._measurement == \"summary_10s\" and r.device_id == \"${DEVICE_ID}\" and r.session_id == \"${sid}\")\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> sort(columns: [\"_time\"])\n  |> limit(n: ${MAX_POINTS})`;\n} else {\n    return fail(\"unknown request type\");\n}\n\nmsg.query = query;\nmsg.req = { req_id: reqId, type: p.type, session_id: p.session_id || null, at: Date.now() };\nnode.status({ fill: \"blue\", shape: \"dot\", text: p.type + \" \" + (p.session_id || \"\") });\nreturn [msg, null, null];\n",
         "outputs": 3,
         "timeout": 0,
         "noerr": 0,
@@ -1246,7 +1246,7 @@
         "type": "function",
         "z": "4808780c7bdb5d4f",
         "name": "Session response",
-        "func": "// ================================================================\n// SESSION RESPONSE - the answer to the coach, on Azure\n// ================================================================\n// In:  rows from \"Read summaries\" (influxdb in) or \"Read sessions (Postgres)\",\n//      with msg.req from \"Session request\"; or an error from the Catch node.\n// Out: sailcoach/<DEVICE_ID>/response/<req_id>, not retained:\n//   sessions: {req_id, ok, type, device_id, running, sessions: [\n//                {session_id, started_at, ended_at, duration_s, distance_nm,\n//                 avg_speed_kn, max_speed_kn, avg_heel_deg, max_heel_deg,\n//                 boat_id, sailor, coach_session}]}           newest first\n//              (from Postgres also avg_pitch_deg, avg_heading_deg, avg_boom_deg,\n//               avg_wind_angle_deg, label; boat_id is the boat's name)\n//   session:  {req_id, ok, type, device_id, session_id,\n//              fields: [\"t\",\"speed_kn\",\"max_speed_kn\",\"heel_deg\",\"pitch_deg\",\"boom_deg\",\"heading_deg\"],\n//              points: [[t, ...], ...]}                       every 10 s\n\nconst DEVICE_ID = env.get(\"DEVICE_ID\") || env.get(\"BOAT_ID\") || \"unit01\";\nconst req = msg.req || {};\nif (!req.req_id) return null;\nconst out = { req_id: req.req_id, ok: true, type: req.type, device_id: DEVICE_ID, t: Date.now() };\nconst num = v => (typeof v === \"number\" && Number.isFinite(v)) ? v : null;\nconst r = (v, d) => num(v) === null ? null : Math.round(v * 10 ** d) / 10 ** d;\n\nif (msg.error) {\n    out.ok = false;\n    out.error = (req.source === \"postgres\" ? \"Postgres: \" : \"InfluxDB: \") + String(msg.error.message || msg.error).slice(0, 200);\n} else {\n    const rows = Array.isArray(msg.payload) ? msg.payload : [];\n    const n = v => (v === null || v === undefined || v === \"\") ? null : num(Number(v));   // pg numerics can be strings\n    if (req.type === \"sessions\" && req.source === \"postgres\") {\n        out.sessions = rows.map(x => ({\n            session_id: x.session_id,\n            started_at: n(x.started_ms), ended_at: n(x.ended_ms),\n            duration_s: n(x.duration_s) ?? (n(x.ended_ms) !== null && n(x.started_ms) !== null\n                        ? Math.round((x.ended_ms - x.started_ms) / 1000) : null),\n            distance_nm: r(n(x.distance_nm), 3),\n            avg_speed_kn: r(n(x.avg_speed_knots), 2), max_speed_kn: r(n(x.top_speed_knots), 2),\n            avg_heel_deg: r(n(x.avg_heel_deg), 1), max_heel_deg: r(n(x.max_heel_deg), 1),\n            avg_pitch_deg: r(n(x.avg_pitch_deg), 1), avg_heading_deg: r(n(x.avg_heading_deg), 0),\n            avg_boom_deg: r(n(x.avg_boom_angle_deg), 1), avg_wind_angle_deg: r(n(x.avg_wind_angle_deg), 0),\n            boat_id: x.boat_name || null, sailor: x.sailor || null, label: x.session_label || null,\n            coach_session: null\n        })).filter(s => s.session_id);\n        const live = global.get(\"session\") || {};\n        if (live.state === \"running\") out.running = { session_id: live.session_id, started_at: live.started_at };\n    } else if (req.type === \"sessions\") {\n        out.sessions = rows.map(x => {\n            const ended = Date.parse(x._time);\n            const dur = num(x.duration_s);\n            return {\n                session_id: x.session_id, ended_at: ended,\n                started_at: dur !== null ? ended - dur * 1000 : null,\n                duration_s: dur, distance_nm: r(x.distance_nm, 3),\n                avg_speed_kn: r(x.avg_speed_kn, 2), max_speed_kn: r(x.max_speed_kn, 2),\n                avg_heel_deg: r(x.avg_heel_deg, 1), max_heel_deg: r(x.max_heel_deg, 1),\n                boat_id: x.boat_id || null, sailor: x.sailor || null, coach_session: x.coach_session || null\n            };\n        }).filter(s => s.session_id);\n        const live = global.get(\"session\") || {};\n        if (live.state === \"running\") out.running = { session_id: live.session_id, started_at: live.started_at };\n    } else {\n        const fields = [\"speed_kn\", \"max_speed_kn\", \"heel_deg\", \"pitch_deg\", \"boom_deg\", \"heading_deg\"];\n        out.session_id = req.session_id;\n        out.fields = [\"t\"].concat(fields);\n        out.points = rows.map(x => [Date.parse(x._time)].concat(fields.map(k => r(x[k], 1))));\n    }\n}\nnode.status({ fill: out.ok ? \"green\" : \"red\", shape: \"dot\",\n               text: req.type + (out.ok ? \" sent (\" + ((out.sessions || out.points || []).length) + \")\" : \" failed\") });\nreturn { topic: \"sailcoach/\" + DEVICE_ID + \"/response/\" + req.req_id, qos: 1, retain: false, payload: out };\n",
+        "func": "// ================================================================\n// SESSION RESPONSE - the answer to the coach, on Azure\n// ================================================================\n// In:  rows from \"Read summaries\" (influxdb in) or \"Read sessions (Postgres)\",\n//      with msg.req from \"Session request\"; or an error from the Catch node.\n// Out: sailcoach/<DEVICE_ID>/response/<req_id>, not retained:\n//   sessions: {req_id, ok, type, device_id, running, sessions: [\n//                {session_id, started_at, ended_at, duration_s, distance_nm,\n//                 avg_speed_kn, max_speed_kn, avg_heel_deg, max_heel_deg,\n//                 boat_id, sailor, coach_session}]}           newest first\n//              (from Postgres also avg_pitch_deg, avg_heading_deg, avg_boom_deg,\n//               avg_wind_angle_deg, label; boat_id is the boat's name)\n//   session:  {req_id, ok, type, device_id, session_id,\n//              fields: [\"t\",\"speed_kn\",\"max_speed_kn\",\"heel_deg\",\"pitch_deg\",\"boom_deg\",\"heading_deg\"],\n//              points: [[t, ...], ...]}                       every 10 s\n//   users:    {req_id, ok, type, device_id, users: [{user_id, full_name, email, role, created_at}]}\n\nconst DEVICE_ID = env.get(\"DEVICE_ID\") || env.get(\"BOAT_ID\") || \"unit01\";\nconst req = msg.req || {};\nif (!req.req_id) return null;\nconst out = { req_id: req.req_id, ok: true, type: req.type, device_id: DEVICE_ID, t: Date.now() };\nconst num = v => (typeof v === \"number\" && Number.isFinite(v)) ? v : null;\nconst r = (v, d) => num(v) === null ? null : Math.round(v * 10 ** d) / 10 ** d;\n\nif (msg.error) {\n    out.ok = false;\n    out.error = (req.source === \"postgres\" ? \"Postgres: \" : \"InfluxDB: \") + String(msg.error.message || msg.error).slice(0, 200);\n} else {\n    const rows = Array.isArray(msg.payload) ? msg.payload : [];\n    const n = v => (v === null || v === undefined || v === \"\") ? null : num(Number(v));   // pg numerics can be strings\n    if (req.type === \"users\") {\n        out.users = rows.map(x => ({ user_id: Number(x.user_id), full_name: x.full_name, email: x.email,\n                                     role: x.role, created_at: n(x.created_ms) }))\n                        .filter(u => u.user_id > 0 && u.full_name && u.email);\n    } else if (req.type === \"sessions\" && req.source === \"postgres\") {\n        out.sessions = rows.map(x => ({\n            session_id: x.session_id,\n            started_at: n(x.started_ms), ended_at: n(x.ended_ms),\n            duration_s: n(x.duration_s) ?? (n(x.ended_ms) !== null && n(x.started_ms) !== null\n                        ? Math.round((x.ended_ms - x.started_ms) / 1000) : null),\n            distance_nm: r(n(x.distance_nm), 3),\n            avg_speed_kn: r(n(x.avg_speed_knots), 2), max_speed_kn: r(n(x.top_speed_knots), 2),\n            avg_heel_deg: r(n(x.avg_heel_deg), 1), max_heel_deg: r(n(x.max_heel_deg), 1),\n            avg_pitch_deg: r(n(x.avg_pitch_deg), 1), avg_heading_deg: r(n(x.avg_heading_deg), 0),\n            avg_boom_deg: r(n(x.avg_boom_angle_deg), 1), avg_wind_angle_deg: r(n(x.avg_wind_angle_deg), 0),\n            boat_id: x.boat_name || null, sailor: x.sailor || null, label: x.session_label || null,\n            coach_session: null\n        })).filter(s => s.session_id);\n        const live = global.get(\"session\") || {};\n        if (live.state === \"running\") out.running = { session_id: live.session_id, started_at: live.started_at };\n    } else if (req.type === \"sessions\") {\n        out.sessions = rows.map(x => {\n            const ended = Date.parse(x._time);\n            const dur = num(x.duration_s);\n            return {\n                session_id: x.session_id, ended_at: ended,\n                started_at: dur !== null ? ended - dur * 1000 : null,\n                duration_s: dur, distance_nm: r(x.distance_nm, 3),\n                avg_speed_kn: r(x.avg_speed_kn, 2), max_speed_kn: r(x.max_speed_kn, 2),\n                avg_heel_deg: r(x.avg_heel_deg, 1), max_heel_deg: r(x.max_heel_deg, 1),\n                boat_id: x.boat_id || null, sailor: x.sailor || null, coach_session: x.coach_session || null\n            };\n        }).filter(s => s.session_id);\n        const live = global.get(\"session\") || {};\n        if (live.state === \"running\") out.running = { session_id: live.session_id, started_at: live.started_at };\n    } else {\n        const fields = [\"speed_kn\", \"max_speed_kn\", \"heel_deg\", \"pitch_deg\", \"boom_deg\", \"heading_deg\"];\n        out.session_id = req.session_id;\n        out.fields = [\"t\"].concat(fields);\n        out.points = rows.map(x => [Date.parse(x._time)].concat(fields.map(k => r(x[k], 1))));\n    }\n}\nnode.status({ fill: out.ok ? \"green\" : \"red\", shape: \"dot\",\n               text: req.type + (out.ok ? \" sent (\" + ((out.sessions || out.points || out.users || []).length) + \")\" : \" failed\") });\nreturn { topic: \"sailcoach/\" + DEVICE_ID + \"/response/\" + req.req_id, qos: 1, retain: false, payload: out };\n",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -1426,6 +1426,136 @@
         "wires": [
             [
                 "13dfc836c1a42260"
+            ]
+        ]
+    },
+    {
+        "id": "f1ee7fd0a2b3c501",
+        "type": "comment",
+        "z": "4808780c7bdb5d4f",
+        "name": "Sailors from the coach: copy the coach's sailor list into Postgres users (same user_id)",
+        "info": "The coach adds sailors on the Azure Sailors page. The whole list arrives retained on sailcoach/users and is copied into this Pi's Postgres users table, so the screen's sailor picker shows them. The result goes back on sailcoach/<DEVICE_ID>/users/synced (retained). See \"Sailors from the coach\" in node-red/README.md.",
+        "x": 560,
+        "y": 1020,
+        "wires": []
+    },
+    {
+        "id": "f1ee7fd0a2b3c502",
+        "type": "mqtt in",
+        "z": "4808780c7bdb5d4f",
+        "name": "Sailor list (Azure)",
+        "topic": "sailcoach/users",
+        "qos": "1",
+        "datatype": "json",
+        "broker": "cce352a7946a1681",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 200,
+        "y": 1060,
+        "wires": [
+            [
+                "f1ee7fd0a2b3c504"
+            ]
+        ]
+    },
+    {
+        "id": "f1ee7fd0a2b3c503",
+        "type": "inject",
+        "z": "4808780c7bdb5d4f",
+        "name": "retry every 10 min",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "600",
+        "crontab": "",
+        "once": false,
+        "onceDelay": "",
+        "topic": "users/retry",
+        "x": 200,
+        "y": 1100,
+        "wires": [
+            [
+                "f1ee7fd0a2b3c504"
+            ]
+        ]
+    },
+    {
+        "id": "f1ee7fd0a2b3c504",
+        "type": "function",
+        "z": "4808780c7bdb5d4f",
+        "name": "Sailors from coach",
+        "func": "// ================================================================\n// SAILORS FROM COACH - copy the coach's sailor list into Postgres\n// ================================================================\n// In (Azure, retained): sailcoach/users\n//   {\"version\":<ms>,\"users\":[{user_id, full_name, email, role, created_at(ms)}]}\n// The coach's Sailors page keeps the master list; this boat copies it into its\n// own users table with the same user_id, so the screen's sailor picker shows\n// new sailors (the picker reads Postgres each time it opens). Retained, so the\n// list arrives every time Node-RED connects to Azure.\n//   - A new user_id is added; a known one gets the coach's name and role.\n//   - A user whose user_id or email is already someone else here is not copied\n//     (reported to the coach as a clash). Nothing is deleted: old sessions keep\n//     their sailor.\n//   - The users_user_id_seq is moved past the highest ID, so a sailor added\n//     here in pgAdmin does not take a number the coach has given out.\n// \"users/retry\" (every 10 min) copies the last list again if the last copy failed.\n//\n// Output: msg.query + msg.params for \"Copy sailors (Postgres)\"\n\nconst ROLES = [\"sailor\", \"coach\", \"admin\"];\nlet p = msg.payload;\nif (typeof p === \"string\") { try { p = JSON.parse(p); } catch (e) { p = null; } }\n\nif (msg.topic === \"users/retry\") {\n    const last = context.get(\"last\");\n    if (!last || !flow.get(\"sailorsCopyFailed\")) return null;\n    p = last;\n}\nif (!p || !Array.isArray(p.users)) return null;\nconst clean = s => String(s == null ? \"\" : s).replace(/\\s+/g, \" \").trim();\nconst users = p.users.map(u => ({\n    user_id: Number(u.user_id), full_name: clean(u.full_name).slice(0, 100), email: clean(u.email).slice(0, 150),\n    role: ROLES.includes(u.role) ? u.role : \"sailor\",\n    created_ms: Number.isFinite(Number(u.created_at)) ? Number(u.created_at) : null\n})).filter(u => Number.isInteger(u.user_id) && u.user_id > 0 && u.full_name && u.email);\n\ncontext.set(\"last\", p);\nflow.set(\"sailorsCopyFailed\", true); // cleared by \"Sailor copy result\" when it works\nmsg.version = Number(p.version) || 0;\nmsg.count = users.length;\nmsg.query = `WITH incoming AS (\n    SELECT * FROM json_to_recordset($1::json)\n        AS x(user_id integer, full_name text, email text, role text, created_ms float8)\n), clash AS (\n    SELECT i.* FROM incoming i\n     WHERE EXISTS (SELECT 1 FROM users u WHERE u.user_id = i.user_id AND lower(u.email) <> lower(i.email))\n        OR EXISTS (SELECT 1 FROM users u WHERE lower(u.email) = lower(i.email) AND u.user_id <> i.user_id)\n), up AS (\n    INSERT INTO users (user_id, full_name, email, role, created_at)\n    SELECT i.user_id, i.full_name, i.email, i.role,\n           COALESCE(to_timestamp(i.created_ms / 1000) AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC')\n      FROM incoming i\n     WHERE i.user_id NOT IN (SELECT user_id FROM clash)\n    ON CONFLICT (user_id) DO UPDATE SET full_name = EXCLUDED.full_name, role = EXCLUDED.role\n    RETURNING user_id\n), top AS (\n    SELECT GREATEST((SELECT COALESCE(max(user_id), 0) FROM users),\n                    (SELECT COALESCE(max(user_id), 0) FROM incoming)) AS max_user_id\n)\nSELECT (SELECT count(*) FROM up)::int AS copied,\n       (SELECT COALESCE(json_agg(json_build_object('user_id', user_id, 'full_name', full_name, 'email', email)), '[]'::json)\n          FROM clash) AS clashes,\n       top.max_user_id,\n       CASE WHEN top.max_user_id > 0 AND pg_get_serial_sequence('users', 'user_id') IS NOT NULL\n            THEN setval(pg_get_serial_sequence('users', 'user_id'), top.max_user_id) END AS seq\n  FROM top`;\nmsg.params = [JSON.stringify(users)];\nnode.status({ fill: \"blue\", shape: \"dot\", text: \"copying \" + users.length + \" users\" });\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 430,
+        "y": 1080,
+        "wires": [
+            [
+                "f1ee7fd0a2b3c505"
+            ]
+        ]
+    },
+    {
+        "id": "f1ee7fd0a2b3c505",
+        "type": "postgresql",
+        "z": "4808780c7bdb5d4f",
+        "name": "Copy sailors (Postgres)",
+        "query": "",
+        "postgreSQLConfig": "ec0c01e61cd9e102",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1,
+        "x": 660,
+        "y": 1080,
+        "wires": [
+            [
+                "f1ee7fd0a2b3c507"
+            ]
+        ]
+    },
+    {
+        "id": "f1ee7fd0a2b3c506",
+        "type": "catch",
+        "z": "4808780c7bdb5d4f",
+        "name": "copy failed",
+        "scope": [
+            "f1ee7fd0a2b3c505"
+        ],
+        "uncaught": false,
+        "x": 660,
+        "y": 1120,
+        "wires": [
+            [
+                "f1ee7fd0a2b3c507"
+            ]
+        ]
+    },
+    {
+        "id": "f1ee7fd0a2b3c507",
+        "type": "function",
+        "z": "4808780c7bdb5d4f",
+        "name": "Sailor copy result",
+        "func": "// The result of copying the coach's sailor list, sent back to the coach's\n// Sailors page (retained): sailcoach/<DEVICE_ID>/users/synced\n//   {version, count, copied, clashes:[{user_id, full_name, email}], max_user_id, error, t}\nconst DEVICE_ID = env.get(\"DEVICE_ID\") || env.get(\"BOAT_ID\") || \"unit01\";\nconst out = { device_id: DEVICE_ID, version: msg.version || 0, count: msg.count || 0, t: Date.now() };\nif (msg.error) {\n    out.error = \"Postgres: \" + String(msg.error.message || msg.error).slice(0, 160);\n    node.warn(\"sailor list not copied: \" + out.error);\n    node.status({ fill: \"red\", shape: \"dot\", text: \"copy failed, retry in 10 min\" });\n} else {\n    const row = (Array.isArray(msg.payload) ? msg.payload[0] : msg.payload) || {};\n    let clashes = row.clashes;\n    if (typeof clashes === \"string\") { try { clashes = JSON.parse(clashes); } catch (e) { clashes = []; } }\n    out.copied = Number(row.copied) || 0;\n    out.clashes = Array.isArray(clashes) ? clashes : [];\n    out.max_user_id = Number(row.max_user_id) || 0;\n    flow.set(\"sailorsCopyFailed\", false);\n    node.status({ fill: out.clashes.length ? \"yellow\" : \"green\", shape: \"dot\",\n                  text: out.count + \" users\" + (out.clashes.length ? \", \" + out.clashes.length + \" clash\" : \"\") });\n    if (out.clashes.length) node.warn(\"sailors not copied (ID or email is someone else here): \" + JSON.stringify(out.clashes));\n}\nreturn { topic: \"sailcoach/\" + DEVICE_ID + \"/users/synced\", qos: 1, retain: true, payload: out };\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 890,
+        "y": 1080,
+        "wires": [
+            [
+                "f1ee7fd0a2b3c4d7"
             ]
         ]
     }

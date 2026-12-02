@@ -163,7 +163,8 @@
         "wires": [
             [
                 "c0ac4f1ee7000003",
-                "c0ac4f1ee7000007"
+                "c0ac4f1ee7000007",
+                "c0ac4f1ee7000009"
             ]
         ]
     },
@@ -188,7 +189,8 @@
         "wires": [
             [
                 "c0ac4f1ee7000004",
-                "c0ac4f1ee7000007"
+                "c0ac4f1ee7000007",
+                "c0ac4f1ee7000009"
             ],
             [
                 "c0ac4f1ee7000006"
@@ -199,7 +201,7 @@
         "id": "c0ac4f1ee7000006",
         "type": "mqtt out",
         "z": "c0ac4f1ee7000001",
-        "name": "To boats (race/cmd, <unit>/request, wind)",
+        "name": "To boats (race/cmd, <unit>/request, wind, users)",
         "topic": "",
         "qos": "1",
         "retain": "",
@@ -230,7 +232,8 @@
         "y": 420,
         "wires": [
             [
-                "c0ac4f1ee7000007"
+                "c0ac4f1ee7000007",
+                "c0ac4f1ee7000009"
             ]
         ]
     },
@@ -284,6 +287,101 @@
         "wires": [
             [
                 "c0ac4f1ee7000007"
+            ]
+        ]
+    },
+    {
+        "id": "c0ac4f1ee7000037",
+        "type": "mqtt in",
+        "z": "c0ac4f1ee7000001",
+        "name": "sailcoach/users",
+        "topic": "sailcoach/users",
+        "qos": "1",
+        "datatype": "json",
+        "broker": "c0ac4f1ee7000002",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 180,
+        "y": 520,
+        "wires": [
+            [
+                "c0ac4f1ee7000009"
+            ]
+        ]
+    },
+    {
+        "id": "c0ac4f1ee7000038",
+        "type": "mqtt in",
+        "z": "c0ac4f1ee7000001",
+        "name": "sailcoach/+/users/synced",
+        "topic": "sailcoach/+/users/synced",
+        "qos": "1",
+        "datatype": "json",
+        "broker": "c0ac4f1ee7000002",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 180,
+        "y": 560,
+        "wires": [
+            [
+                "c0ac4f1ee7000009"
+            ]
+        ]
+    },
+    {
+        "id": "c0ac4f1ee7000009",
+        "type": "function",
+        "z": "c0ac4f1ee7000001",
+        "name": "Sailors",
+        "func": "// ================================================================\n// SAILORS - the master list of sailors, kept on the coach's VM\n// ================================================================\n// The coach adds sailors on the Sailors page (full name, email, role).\n// The user_id and the date added are made here. The whole list is sent\n// retained on sailcoach/users, so every boat (also one that comes online\n// later) copies it into its own Postgres users table with the same user_id,\n// and its screen's sailor picker shows it. Each boat answers on\n// sailcoach/<unit>/users/synced (retained).\n//\n// \"Copy from boat\" asks a boat for the users already in its Postgres\n// (added in pgAdmin before this page existed) and adds them here, keeping\n// their user_id.\n//\n// The list is kept in the \"file\" context store (see settings.js), so it\n// survives a restart. If that store is missing, the retained sailcoach/users\n// message on the broker brings it back.\n//\n// Inputs (all wired into this node):\n//   from the Sailors page:\n//     topic \"sailors/sync\"     page opened: send the list and the boats\n//     topic \"sailors/add\"      {full_name, email, role}\n//     topic \"sailors/import\"   {unit}                  copy the users from that boat\n//   sailcoach/users            the retained list (own echo, or the backup after a restart)\n//   sailcoach/+/users/synced   a boat's copy result\n//   sailcoach/+/response/+     a boat's answer to \"users\" (others are ignored)\n//   {type:\"fleet\"} from \"Fleet state\": which boats exist and are live\n//   topic \"fleet/tick\"         1 s: give up on requests after REPLY_WAIT_S\n//\n// Output 1: to the Sailors page, one {type:\"bundle\", items:[...]} per event, items:\n//   {type:\"users\", version, users:[{user_id, full_name, email, role, created_at}]}\n//   {type:\"boats\", boats:[{unit, link, sync:{version, count, copied, clashes, max_user_id, error, at}}]}\n//   {type:\"added\", user} / {type:\"imported\", unit, added, clashes}\n//   {type:\"pending\", unit, what} / {type:\"failed\", unit, what, error}\n// Output 2: MQTT: sailcoach/users (retained) and sailcoach/<unit>/request\n\nconst REPLY_WAIT_S = 20;\nconst ROLES = [\"sailor\", \"coach\", \"admin\"];\nconst STORE = \"file\";\n\nconst now = Date.now();\nconst topic = String(msg.topic || \"\");\nlet p = msg.payload;\nif (typeof p === \"string\") { try { p = JSON.parse(p); } catch (e) { p = null; } }\n\nconst db = context.get(\"db\", STORE) || { version: 0, users: [] };\nconst st = context.get(\"st\") || { boats: [], sync: {}, pending: {} };\n\nconst toPage = [];\nconst toMqtt = [];\nconst page = o => toPage.push(o);\nlet dbChanged = false;\n\nfunction done() {\n    if (dbChanged) context.set(\"db\", db, STORE);\n    context.set(\"st\", st);\n    node.status({ fill: \"green\", shape: \"dot\", text: db.users.length + \" users, \" +\n                  Object.keys(st.pending).length + \" waiting\" });\n    if (!toPage.length && !toMqtt.length) return null;\n    // One message per event: the page's msg watcher can miss messages sent together\n    return [toPage.length ? { payload: { type: \"bundle\", items: toPage } } : null,\n            toMqtt.length ? toMqtt : null];\n}\nconst usersItem = () => ({ type: \"users\", version: db.version, users: db.users });\nfunction boatsItem() {\n    const units = new Set(st.boats.map(b => b.unit).concat(Object.keys(st.sync)));\n    const link = u => (st.boats.find(b => b.unit === u) || {}).link || \"offline\";\n    return { type: \"boats\", boats: [...units].sort().map(u => ({ unit: u, link: link(u), sync: st.sync[u] || null })) };\n}\nfunction publish() {\n    db.version = Math.max(now, db.version + 1);\n    dbChanged = true;\n    toMqtt.push({ topic: \"sailcoach/users\", qos: 1, retain: true,\n                  payload: { version: db.version, t: now, users: db.users } });\n    page(usersItem());\n}\n// The next user_id: above every id in the list and every id any boat has in its\n// own Postgres (a sailor added there in pgAdmin), so a new sailor never takes\n// the number of someone already on a boat.\nfunction nextId() {\n    let max = 0;\n    for (const u of db.users) max = Math.max(max, u.user_id);\n    for (const s of Object.values(st.sync)) if (Number.isInteger(s.max_user_id)) max = Math.max(max, s.max_user_id);\n    return max + 1;\n}\nconst clean = s => String(s == null ? \"\" : s).replace(/\\s+/g, \" \").trim();\nconst emailOk = e => /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(e);\nconst sameEmail = (a, b) => a.toLowerCase() === b.toLowerCase();\nconst validUnit = u => typeof u === \"string\" && /^[A-Za-z0-9_-]{1,40}$/.test(u);\nfunction toUser(r) {\n    const u = {\n        user_id: Number(r.user_id), full_name: clean(r.full_name).slice(0, 100),\n        email: clean(r.email).slice(0, 150), role: ROLES.includes(r.role) ? r.role : \"sailor\",\n        created_at: Number.isFinite(Number(r.created_at)) ? Math.round(Number(r.created_at)) : now\n    };\n    return Number.isInteger(u.user_id) && u.user_id > 0 && u.full_name && emailOk(u.email) ? u : null;\n}\n\n// ── The fleet snapshot from Fleet state (1 s) ────────────────────\nif (p && p.type === \"fleet\" && Array.isArray(p.boats)) {\n    const boats = p.boats.map(b => ({ unit: b.unit, link: b.link }));\n    if (JSON.stringify(boats) !== JSON.stringify(st.boats)) { st.boats = boats; page(boatsItem()); }\n    return done();\n}\n\n// ── The retained list: restore it if this server lost its own ───\nif (topic === \"sailcoach/users\") {\n    if (p && Array.isArray(p.users) && Number(p.version) > db.version) {\n        db.users = p.users.map(toUser).filter(Boolean);\n        db.version = Number(p.version);\n        dbChanged = true;\n        node.log(\"sailor list restored from the broker (\" + db.users.length + \" users)\");\n        page(usersItem());\n    }\n    return done();\n}\n\nconst parts = topic.split(\"/\");\n\n// ── A boat copied the list (or failed to) ────────────────────────\nif (parts[0] === \"sailcoach\" && parts[2] === \"users\" && parts[3] === \"synced\" && validUnit(parts[1])) {\n    if (p && typeof p === \"object\") {\n        st.sync[parts[1]] = {\n            version: Number(p.version) || 0, count: Number(p.count) || 0, copied: Number(p.copied) || 0,\n            clashes: Array.isArray(p.clashes) ? p.clashes.slice(0, 20) : [],\n            max_user_id: Number.isInteger(Number(p.max_user_id)) ? Number(p.max_user_id) : null,\n            error: p.error ? String(p.error).slice(0, 200) : null, at: now\n        };\n    } else {\n        delete st.sync[parts[1]];                     // retained message cleared\n    }\n    page(boatsItem());\n    return done();\n}\n\n// ── A boat's answer to \"users\" (Copy from boat) ──────────────────\nif (parts[0] === \"sailcoach\" && parts[2] === \"response\" && p && typeof p === \"object\") {\n    const pend = st.pending[parts[3]];\n    if (!pend) return done();                         // a Sessions answer, or late\n    delete st.pending[parts[3]];\n    if (!p.ok) {\n        page({ type: \"failed\", unit: pend.unit, what: \"import\", error: String(p.error || \"the boat could not answer\") });\n        return done();\n    }\n    const added = [], clashes = [];\n    for (const r of Array.isArray(p.users) ? p.users : []) {\n        const u = toUser(r);\n        if (!u) continue;\n        const byId = db.users.find(x => x.user_id === u.user_id);\n        const byEmail = db.users.find(x => sameEmail(x.email, u.email));\n        if (byId && byEmail === byId) continue;       // already here\n        if (byId || byEmail) {\n            const other = byId || byEmail;\n            clashes.push(u.full_name + \" <\" + u.email + \"> is user \" + u.user_id + \" on \" + pend.unit +\n                         \", but here user \" + other.user_id + \" is \" + other.full_name + \" <\" + other.email + \">\");\n            continue;\n        }\n        db.users.push(u);\n        added.push(u);\n    }\n    db.users.sort((a, b) => a.user_id - b.user_id);\n    if (added.length) publish();\n    page({ type: \"imported\", unit: pend.unit, added: added.length, clashes });\n    return done();\n}\n\n// ── Buttons on the Sailors page ──────────────────────────────────\nif (topic === \"sailors/sync\") {\n    page(usersItem());\n    page(boatsItem());\n    return done();\n}\nif (topic === \"sailors/add\" && p && typeof p === \"object\") {\n    const full_name = clean(p.full_name), email = clean(p.email);\n    const role = ROLES.includes(p.role) ? p.role : \"sailor\";\n    let error = \"\";\n    if (!full_name) error = \"Type the sailor's full name.\";\n    else if (full_name.length > 100) error = \"The name is too long (100 characters at most).\";\n    else if (!emailOk(email)) error = \"That email address does not look right.\";\n    else if (email.length > 150) error = \"The email is too long (150 characters at most).\";\n    else {\n        const taken = db.users.find(x => sameEmail(x.email, email));\n        if (taken) error = email + \" is already used by \" + taken.full_name + \" (user \" + taken.user_id + \").\";\n    }\n    if (error) { page({ type: \"failed\", what: \"add\", error }); return done(); }\n    const user = { user_id: nextId(), full_name, email, role, created_at: now };\n    db.users.push(user);\n    publish();\n    page({ type: \"added\", user });\n    return done();\n}\nif (topic === \"sailors/import\" && p && validUnit(p.unit)) {\n    const reqId = now.toString(36) + Math.random().toString(36).slice(2, 6);\n    st.pending[reqId] = { unit: p.unit, at: now };\n    toMqtt.push({ topic: \"sailcoach/\" + p.unit + \"/request\", qos: 1, retain: false,\n                  payload: { req_id: reqId, type: \"users\" } });\n    page({ type: \"pending\", unit: p.unit, what: \"import\" });\n    return done();\n}\n\n// ── Tick: requests that got no answer ────────────────────────────\nif (topic === \"fleet/tick\") {\n    for (const id of Object.keys(st.pending)) {\n        const pend = st.pending[id];\n        if (now - pend.at > REPLY_WAIT_S * 1000) {\n            delete st.pending[id];\n            page({ type: \"failed\", unit: pend.unit, what: \"import\",\n                   error: \"no answer from \" + pend.unit + \" after \" + REPLY_WAIT_S + \" s (is it online, with the new flow?)\" });\n        }\n    }\n}\nreturn done();\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 470,
+        "y": 540,
+        "outputLabels": [
+            "to the Sailors page",
+            "list and requests to the boats"
+        ],
+        "wires": [
+            [
+                "c0ac4f1ee700000a"
+            ],
+            [
+                "c0ac4f1ee7000006"
+            ]
+        ]
+    },
+    {
+        "id": "c0ac4f1ee700000a",
+        "type": "ui-template",
+        "z": "c0ac4f1ee7000001",
+        "group": "c0ac4f1ee7000017",
+        "page": "",
+        "ui": "",
+        "name": "Sailors page",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "head": "",
+        "format": "<template>\n    <div class=\"su\">\n        <form class=\"su-add\" @submit.prevent=\"add\">\n            <div class=\"su-title\">Add a sailor</div>\n            <label>Full name\n                <input v-model=\"name\" maxlength=\"100\" autocomplete=\"off\" placeholder=\"e.g. Aoife Byrne\" />\n            </label>\n            <label>Email\n                <input v-model=\"email\" type=\"email\" maxlength=\"150\" autocomplete=\"off\" placeholder=\"name@example.com\" />\n            </label>\n            <label>Role\n                <select v-model=\"role\">\n                    <option value=\"sailor\">Sailor</option>\n                    <option value=\"coach\">Coach</option>\n                    <option value=\"admin\">Admin</option>\n                </select>\n            </label>\n            <button type=\"submit\" class=\"su-go\" :disabled=\"!canAdd\">Add</button>\n            <span class=\"su-quiet\">The user ID and the date added are filled in for you. Only sailors show on the boat screens.</span>\n        </form>\n        <div v-if=\"error\" class=\"su-error\">{{ error }}</div>\n        <div v-if=\"notice\" class=\"su-ok\">{{ notice }}</div>\n\n        <div class=\"su-boats\">\n            <div class=\"su-title\">Boats</div>\n            <div v-if=\"!boats.length\" class=\"su-quiet\">No boats seen yet. A boat gets the list as soon as it connects.</div>\n            <div v-for=\"b in boats\" :key=\"b.unit\" class=\"su-boat\">\n                <b>{{ b.unit }}</b>\n                <span :class=\"'su-pill su-' + boatState(b).cls\">{{ boatState(b).text }}</span>\n                <span v-if=\"b.sync && b.sync.clashes && b.sync.clashes.length\" class=\"su-warn-text\">\n                    Not copied (that user ID or email is someone else on the boat):\n                    {{ b.sync.clashes.map(c => c.full_name + ' <' + c.email + '> (' + c.user_id + ')').join(', ') }}\n                </span>\n            </div>\n            <div class=\"su-import\">\n                <span>Copy the sailors already in a boat's database to this list:</span>\n                <select v-model=\"importUnit\">\n                    <option v-if=\"!boats.length\" value=\"\">No boats</option>\n                    <option v-for=\"b in boats\" :key=\"b.unit\" :value=\"b.unit\">{{ b.unit }}</option>\n                </select>\n                <button type=\"button\" class=\"su-small\" @click=\"importFrom\" :disabled=\"!importUnit || importing\">\n                    {{ importing ? 'Asking…' : 'Copy from boat' }}\n                </button>\n            </div>\n        </div>\n\n        <div class=\"su-list\">\n            <div v-if=\"!users.length\" class=\"su-quiet su-hint\">\n                No sailors yet. Add one above, or use <b>Copy from boat</b> to bring in the sailors already on a boat.\n            </div>\n            <table v-else class=\"su-table\">\n                <thead><tr><th>ID</th><th>Full name</th><th>Email</th><th>Role</th><th>Added</th></tr></thead>\n                <tbody>\n                    <tr v-for=\"u in sorted\" :key=\"u.user_id\" :class=\"{ fresh: u.user_id === lastAdded }\">\n                        <td>{{ u.user_id }}</td><td>{{ u.full_name }}</td><td>{{ u.email }}</td>\n                        <td>{{ u.role }}</td><td>{{ when(u.created_at) }}</td>\n                    </tr>\n                </tbody>\n            </table>\n        </div>\n    </div>\n</template>\n\n<script>\nexport default {\n    data() {\n        return { users: [], version: 0, boats: [], name: \"\", email: \"\", role: \"sailor\",\n                 error: \"\", notice: \"\", importUnit: \"\", importing: false, lastAdded: null };\n    },\n    computed: {\n        canAdd() { return this.name.trim().length > 0 && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(this.email.trim()); },\n        sorted() { return this.users.slice().sort((a, b) => a.full_name.localeCompare(b.full_name)); }\n    },\n    watch: {\n        msg(message) { this.handle(message); }\n    },\n    mounted() {\n        if (this.msg) this.handle(this.msg);\n        this.send({ topic: \"sailors/sync\" });\n    },\n    methods: {\n        when(ms) {\n            if (!Number.isFinite(ms)) return \"–\";\n            return new Date(ms).toLocaleString([], { day: \"numeric\", month: \"short\", year: \"numeric\", hour: \"2-digit\", minute: \"2-digit\" });\n        },\n        boatState(b) {\n            const s = b.sync;\n            const online = b.link === \"ok\" || b.link === \"late\";\n            if (s && s.error) return { cls: \"bad\", text: \"Could not save the list: \" + s.error };\n            if (s && s.version >= this.version && this.version) return { cls: \"good\", text: \"Up to date (\" + s.count + \" users)\" };\n            if (!online) return { cls: \"grey\", text: \"Offline: gets the list when it comes online\" };\n            if (!s) return { cls: \"grey\", text: \"No answer yet (does it have the new flow?)\" };\n            return { cls: \"amber\", text: \"Copying the new list…\" };\n        },\n        add() {\n            this.error = \"\"; this.notice = \"\";\n            this.send({ topic: \"sailors/add\", payload: { full_name: this.name, email: this.email, role: this.role } });\n        },\n        importFrom() {\n            this.error = \"\"; this.notice = \"\";\n            this.send({ topic: \"sailors/import\", payload: { unit: this.importUnit } });\n        },\n        handle(message) {\n            const p = message && message.payload;\n            if (!p || p.type !== \"bundle\" || !Array.isArray(p.items)) return;\n            for (const it of p.items) this.item(it);\n        },\n        item(it) {\n            if (it.type === \"users\") {\n                this.users = it.users || [];\n                this.version = it.version || 0;\n            } else if (it.type === \"boats\") {\n                this.boats = it.boats || [];\n                if (!this.importUnit && this.boats.length) this.importUnit = this.boats[0].unit;\n            } else if (it.type === \"added\") {\n                this.lastAdded = it.user.user_id;\n                this.notice = it.user.full_name + \" added as user \" + it.user.user_id + \". The boats copy it now.\";\n                this.name = \"\"; this.email = \"\"; this.role = \"sailor\";\n            } else if (it.type === \"pending\") {\n                this.importing = true;\n            } else if (it.type === \"imported\") {\n                this.importing = false;\n                this.notice = it.added ? \"Copied \" + it.added + \" user\" + (it.added === 1 ? \"\" : \"s\") + \" from \" + it.unit + \".\"\n                                       : \"Nothing new on \" + it.unit + \": its users are already in the list.\";\n                if (it.clashes && it.clashes.length) this.error = \"Not copied: \" + it.clashes.join(\"; \");\n            } else if (it.type === \"failed\") {\n                if (it.what === \"import\") this.importing = false;\n                this.error = (it.unit ? it.unit + \": \" : \"\") + it.error;\n            }\n        }\n    }\n};\n</script>\n\n<style>\n.su { font: 14px/1.35 system-ui, sans-serif; color: #102a43; }\n.su-title { font-weight: 800; font-size: 15px; width: 100%; }\n.su-add, .su-boats { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; padding: 10px 12px; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; }\n.su-boats { flex-direction: column; align-items: stretch; gap: 6px; margin-top: 12px; }\n.su-add label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 700; color: #486581; }\n.su-add input, .su-add select, .su-import select { font: 14px/1 system-ui, sans-serif; padding: 7px 8px; border-radius: 6px; border: 1px solid #9aa5b1; background: #fff; color: #102a43; }\n.su-add input { min-width: 220px; }\n.su-go, .su-small { font: 700 13px/1 system-ui, sans-serif; padding: 9px 16px; border-radius: 6px; border: none; color: #fff; background: #1f6feb; cursor: pointer; }\n.su-small { padding: 6px 10px; font-size: 12px; }\n.su-go:disabled, .su-small:disabled { opacity: 0.5; cursor: default; }\n.su-quiet { color: #829ab1; }\n.su-hint { margin-top: 12px; }\n.su-error { margin-top: 8px; padding: 6px 10px; border-radius: 6px; background: #fde8e8; color: #c62828; font-weight: 600; }\n.su-ok { margin-top: 8px; padding: 6px 10px; border-radius: 6px; background: #e3f4e6; color: #1b6e2e; }\n.su-boat { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }\n.su-pill { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 10px; }\n.su-good { background: #e3f4e6; color: #1b6e2e; }\n.su-amber { background: #fff4d6; color: #8a5a00; }\n.su-bad { background: #fde8e8; color: #c62828; }\n.su-grey { background: #eef2f6; color: #627d98; }\n.su-warn-text { color: #8a5a00; font-size: 12px; }\n.su-import { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; padding-top: 8px; border-top: 1px solid #eef2f6; }\n.su-list { margin-top: 12px; overflow-x: auto; }\n.su-table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; }\n.su-table th { text-align: left; font-size: 11px; color: #829ab1; text-transform: uppercase; letter-spacing: 0.3px; padding: 8px; border-bottom: 1px solid #d0d7de; }\n.su-table td { padding: 7px 8px; border-bottom: 1px solid #eef2f6; }\n.su-table tr.fresh td { background: #eaf2ff; }\n</style>\n",
+        "storeOutMessages": false,
+        "passthru": false,
+        "resendOnRefresh": false,
+        "templateScope": "local",
+        "className": "",
+        "x": 700,
+        "y": 540,
+        "wires": [
+            [
+                "c0ac4f1ee7000009"
             ]
         ]
     },
@@ -474,6 +572,56 @@
         "type": "ui-group",
         "name": "Sessions",
         "page": "c0ac4f1ee7000014",
+        "width": "12",
+        "height": "1",
+        "order": 1,
+        "showTitle": false,
+        "className": "",
+        "visible": "true",
+        "disabled": "false",
+        "groupType": "default"
+    },
+    {
+        "id": "c0ac4f1ee7000016",
+        "type": "ui-page",
+        "name": "Sailors",
+        "ui": "c0ac4f1ee7000010",
+        "path": "/sailors",
+        "icon": "account-multiple",
+        "layout": "grid",
+        "theme": "c0ac4f1ee7000013",
+        "breakpoints": [
+            {
+                "name": "Default",
+                "px": "0",
+                "cols": "3"
+            },
+            {
+                "name": "Tablet",
+                "px": "576",
+                "cols": "6"
+            },
+            {
+                "name": "Small Desktop",
+                "px": "768",
+                "cols": "9"
+            },
+            {
+                "name": "Desktop",
+                "px": "1024",
+                "cols": "12"
+            }
+        ],
+        "order": 3,
+        "className": "",
+        "visible": "true",
+        "disabled": "false"
+    },
+    {
+        "id": "c0ac4f1ee7000017",
+        "type": "ui-group",
+        "name": "Sailors",
+        "page": "c0ac4f1ee7000016",
         "width": "12",
         "height": "1",
         "order": 1,

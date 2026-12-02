@@ -16,7 +16,7 @@ gets its list of sessions from here.
 
 | Table | Key | Columns | Notes |
 | --- | --- | --- | --- |
-| `users` | `user_id` (serial) | `full_name`, `email` (unique, required), `role` (`sailor` / `coach` / `admin`), `created_at` | Users with role `sailor` are listed on the boat screen's sailor picker. Add sailors here in pgAdmin |
+| `users` | `user_id` (serial) | `full_name`, `email` (unique, required), `role` (`sailor` / `coach` / `admin`), `created_at` | Users with role `sailor` are listed on the boat screen's sailor picker. Add sailors on the coach's Sailors page (Azure): the main flow copies them in with the same `user_id` (see "Sailors from the coach" in `node-red/README.md`) |
 | `boats` | `boat_id` (serial) | `boat_name`, `boat_class`, `owner_user_id` → users | |
 | `devices` | `device_id` (text, e.g. `unit01`) | `device_name`, `boat_id` → boats, `status` (default `active`), `last_seen` | One sensor kit (Pi + gateway). The ID is the kit's `DEVICE_ID`. Added automatically the first time the kit starts a session; set its `boat_id` in pgAdmin |
 | `sessions` | `session_id` (text, e.g. `unit01_20261201_101500`) | `user_id` → users (the sailor picked on the boat screen), `boat_id` → boats, `device_id` → devices, `started_at`, `ended_at`, `session_label`, `target_twa_deg`, `twa_tolerance_deg`, `trim_tolerance_deg` | The same ID tags the session's data in InfluxDB. Only one running session (`ended_at` empty) per device. `boat_id` cannot be changed once set (trigger) |

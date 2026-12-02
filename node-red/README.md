@@ -139,7 +139,8 @@ InfluxDB while a session is running.
 ### Sailor
 
 The **SAILOR** button on the boat screen opens a list of the sailors in the
-Pi's Postgres (`users` with role `sailor`; add them in pgAdmin). The `Sailor`
+Pi's Postgres (`users` with role `sailor`; add them on the coach's Sailors
+page, which copies them here, see "Sailors from the coach"). The `Sailor`
 node answers the screen's `{"cmd":"sailors"}` from Postgres (`Read sailors
 (Postgres)`) and keeps the pick (`{"cmd":"set_sailor","user_id","name"}`) in
 global `sailor`. It stays picked for the next session until it is changed, and
@@ -208,6 +209,7 @@ its `azure clean up` node are gone.
 | `sailcoach/<DEVICE_ID>/status` | yes | 10 s, and at once when a sensor comes or goes | `online`, `ts`, `gateway_online`, `hull_ok`, `boom_ok`, `vane_ok`, `gps_fix`, `gps_source`, `wifi_rssi_dbm`, `hull_hz`, `boom_hz`, `boom_battery_v`, `session_state` |
 | `sailcoach/<DEVICE_ID>/session` | yes | on change, re-sent every 60 s | same as on the Pi broker (see Sessions) |
 | `sailcoach/<DEVICE_ID>/race/state` | yes | on change, re-sent every 60 s | same as on the Pi broker |
+| `sailcoach/<DEVICE_ID>/users/synced` | yes | when the coach's sailor list arrives | `version`, `count`, `copied`, `clashes`, `max_user_id`, `error` (see "Sailors from the coach") |
 | `sailcoach/<DEVICE_ID>/event` | no | when it happens | `type` (`session_start`/`session_stop`/`countdown`/`countdown_cancel`), `by`, `ts`, `session_id`, `duration_s`, `seconds` (countdown) |
 
 A sensor whose data is more than 3 s old is left out of `live` (never sent as
@@ -260,12 +262,35 @@ node on `Smart_Boat_Influx`) runs. `Session response` answers on
 | --- | --- |
 | `{"req_id":"k3x9","type":"sessions","days":365}` | `sessions`: up to 100 finished sessions from Postgres, newest first (`session_id`, `started_at`, `ended_at`, `duration_s`, `distance_nm`, avg/max speed, avg/max heel, avg pitch, avg heading, avg boom, avg wind angle, `boat_id` (the boat's name), `sailor`, `label`), plus `running` if a session is on now |
 | `{"req_id":"k3x9","type":"session","session_id":"...","from":<ms>,"to":<ms>}` | `fields` and `points`: that session's `summary_10s` rows (speed, top speed, heel, pitch, boom, heading every 10 s), up to 2000 |
+| `{"req_id":"k3x9","type":"users"}` | `users`: every row of Postgres `users` (`user_id`, `full_name`, `email`, `role`, `created_at` in ms), for the coach's **Copy from boat** |
 
 A failed query answers `{"ok":false,"error":"Postgres: ..."}` or
 `{"ok":false,"error":"InfluxDB: ..."}`, which the coach page shows. **The InfluxDB token in `Smart_Boat_Influx` needs read access to
 `dinghy_summary`**, not only write: in InfluxDB, Load Data > API Tokens, edit
 the `nodered-dinghy` token (or make a new one with read and write on both
 buckets, and paste it into the config node).
+
+### Sailors from the coach
+
+The coach adds sailors on the Azure **Sailors** page (full name, email, role;
+the user ID and date added are made there). The VM sends the whole list,
+retained, on `sailcoach/users`. `Sailor list (Azure)` receives it every time
+Node-RED connects to Azure, and `Sailors from coach` copies it into Postgres
+`users` with one query (`Copy sailors (Postgres)`):
+
+- a new `user_id` is added, with the coach's name, email, role and date added
+- a `user_id` already here (same email) gets the coach's name and role
+- a sailor whose `user_id` or email is already **someone else** here is not
+  copied, and is listed to the coach as a clash (fix it in pgAdmin)
+- nothing is deleted, so old sessions keep their sailor
+- `users_user_id_seq` is moved past the highest ID, so a sailor still added
+  here in pgAdmin does not take a number the coach has given out
+
+The screen's sailor picker reads Postgres each time it opens, so a new sailor
+shows the next time SAILOR is pressed. `Sailor copy result` answers on
+`sailcoach/<DEVICE_ID>/users/synced` (retained), which the Sailors page shows
+per boat. If Postgres was down, `retry every 10 min` copies the last list
+again.
 
 To check it: open MQTT Explorer (or `mosquitto_sub -h <azure host> -u <user>
 -P <password> -t 'sailcoach/#' -v`) on the Azure broker. `sailcoach/unit01/live`
