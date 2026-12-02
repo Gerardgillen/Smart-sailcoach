@@ -31,8 +31,8 @@ constexpr uint8_t REG_MAGNITUDE = 0x1B;
 
 // ---- Tunable settings (changed live over Serial) ----
 struct Settings {
-  float alpha = 0.15f;        // EMA weight of each new sample, 0..1 (1 = no smoothing)
-  float deadbandDeg = 0.5f;   // ignore changes smaller than this
+  float alpha = 0.05f;        // EMA weight of each new sample, 0..1 (1 = no smoothing)
+  float deadbandDeg = 1.0f;   // ignore changes smaller than this
   float maxRateDps = 0.0f;    // max output change in deg/s, 0 = off
   uint16_t sampleHz = 50;     // how often the AS5600 is read
   uint16_t printHz = 10;      // how often a line is printed
