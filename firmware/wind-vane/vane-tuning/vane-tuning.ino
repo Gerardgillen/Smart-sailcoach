@@ -293,13 +293,27 @@ void handleCommand(String line) {
   printSettings();
 }
 
+// A command ends at Enter (CR or LF), or after 300 ms with no new characters,
+// so it also works when the Serial Monitor sends "No line ending".
+void runCommand(String &buf) {
+  buf.trim();
+  if (buf.length()) {
+    Serial.printf("\n> %s\n", buf.c_str());
+    handleCommand(buf);
+  }
+  buf = "";
+}
+
 void readSerial() {
   static String buf;
+  static uint32_t lastCharMs = 0;
   while (Serial.available()) {
     char c = Serial.read();
-    if (c == '\n' || c == '\r') { handleCommand(buf); buf = ""; }
+    lastCharMs = millis();
+    if (c == '\n' || c == '\r') runCommand(buf);
     else if (buf.length() < 40) buf += c;
   }
+  if (buf.length() && millis() - lastCharMs > 300) runCommand(buf);
 }
 
 // ---------------------------------------------------------------------------

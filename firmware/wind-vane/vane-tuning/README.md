@@ -10,8 +10,8 @@ publish MQTT; it is for tuning on the bench or on the boat with a laptop.
 - **Arduino IDE:** open `vane-tuning.ino`, pick an ESP32 Dev Module, upload.
 - **PlatformIO:** `cd firmware/wind-vane/vane-tuning && pio run -t upload`.
 
-Open the Serial Monitor at **115200** baud with the line ending set to
-**Newline**, and type `help`.
+Open the Serial Monitor at **115200** baud (any line ending works; Newline is best)
+and type `help`. Each command you send is echoed back as `> command`.
 
 ## What the smoothing does
 
