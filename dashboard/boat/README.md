@@ -18,7 +18,8 @@ Instructor ──MQTT──┘   └──MQTT sailcoach/<boat>/race/state ─�
 | `display/fonts/` | Barlow Semi Condensed, stored locally so it works with no internet |
 | `node-red/boat-display-flow.json` | Import on the boat Pi: maps sensors, handles race commands, sends screen frames |
 | `node-red/shore-race-control-flow.json` | Import on the instructor's Node-RED: Start session / Stop session buttons |
-| `kiosk/install.sh` | Copies files to `~/boat-display`, sets autostart, turns off screen blanking |
+| `kiosk/install.sh` | Sets autostart to run the display from wherever this folder is, turns on desktop auto-login, turns off screen blanking |
+| `kiosk/check.sh` | Shows why the display did not come up after a boot |
 | `kiosk/start-boat-display.sh` | Opens Chromium full-screen on the display page |
 | `tools/` | Used for testing only (flow generator, fake ESP32, test broker) |
 
@@ -41,24 +42,37 @@ It accepts both JSON messages like `{"heading":245,"roll":12,"gps":{"sog":4.8,"f
 
 ### 2. Install the display
 
-Copy this folder to the Pi, for example with `scp -r boat-display pi@<pi-ip>:~` or a USB stick. Then run:
+Copy this folder to the Pi (for example with `git clone`, `scp -r` or a USB stick). It can live anywhere; the commands below use `~/Boat_Display/boat-display`, so change that to where it is on your Pi. Then run:
 
 ```bash
-bash ~/boat-display/kiosk/install.sh
+bash ~/Boat_Display/boat-display/kiosk/install.sh
 sudo reboot
 ```
+
+The installer writes the folder's real path into `~/.config/labwc/autostart`, makes the scripts runnable, removes Windows line endings (files copied from a PC can have them, and they stop the script running), and turns on desktop auto-login. The autostart file only runs when the desktop logs itself in after boot.
 
 After the reboot, the screen opens full-screen on the display. It keeps retrying the connection every 2 seconds, so it doesn't matter if Node-RED (or Docker) finishes starting after the browser.
 
 The page is opened as a local file (`file://`), so it still loads if Node-RED is down. In that case it shows "NO DATA FROM NODE-RED" instead of an error page.
 
-When you edit the dashboard files, run the installer again to copy the updated `display/` folder to the kiosk's deployed location before restarting Chromium:
+The kiosk runs the files in this folder directly, so edits to `display/` show up the next time Chromium starts. If you move the folder, run `install.sh` again from the new place.
+
+### If the screen does not come up after a boot
+
+Run this on the Pi (over SSH is fine) and fix anything marked PROBLEM:
 
 ```bash
-bash ~/boat-display/kiosk/install.sh
+bash ~/Boat_Display/boat-display/kiosk/check.sh
 ```
 
-The launcher resolves `display/index.html` relative to the installed launcher, so it cannot accidentally open a different dashboard copy.
+It checks that labwc is the desktop, that auto-login is on, that the autostart line points at a script that exists, line endings, the execute bit, Chromium, and shows the end of `~/.cache/boat-display.log`, which the launcher writes on every start.
+
+To start the display from SSH without rebooting, tell it which screen to use (otherwise Chromium has no display to open on):
+
+```bash
+pkill -f lwrespawn; pkill -f chromium
+WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/user/$(id -u) nohup /usr/bin/lwrespawn ~/Boat_Display/boat-display/kiosk/start-boat-display.sh >/dev/null 2>&1 &
+```
 
 ### Testing on a laptop first
 

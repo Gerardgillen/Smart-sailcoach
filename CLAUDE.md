@@ -42,7 +42,7 @@ A 480×800 portrait kiosk page (plain HTML/CSS/JS, no build step, offline fonts)
   ```
 - Display settings are in `display/config.js` (`demo`, `wsUrl`, `theme`, `staleAfter`, `noGoHalfAngle`).
 - To test without hardware, open `display/index.html` at 480×800 and either turn on demo mode, add `?ws=ws://<pi-ip>:1880/ws/boat`, or run `node tools/sim.js` (needs the `mqtt` npm package and a broker on localhost:1883) to publish fake telemetry on `sailcoach/boat1/telemetry`.
-- Pi install: `bash ~/boat-display/kiosk/install.sh && sudo reboot`.
+- Pi install: `bash <boat-display folder>/kiosk/install.sh && sudo reboot` (on Gerard's Pi the folder is `~/Boat_Display/boat-display`). If it does not start at boot, `kiosk/check.sh` says why.
 - The standalone display flow uses `sailcoach/...` topics, while the gateway publishes `nicla/01/...`. The race-display nodes are also merged into the main flow. Check which flow is meant before you change topic mappings.
 
 ## Commands

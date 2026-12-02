@@ -323,7 +323,10 @@ sleep 5 && /usr/bin/lwrespawn <boat-display folder>/kiosk/start-boat-display.sh 
 
 `lwrespawn` reopens Chromium straight away if it closes, so closing the window
 on its own does not stop the display. Run these commands on the Pi, in a
-terminal or over SSH. They assume the display is in `~/boat-display`.
+terminal or over SSH. They assume the display is in `~/Boat_Display/boat-display`;
+change that to where it is on your Pi. If the display does not come up after a
+boot, run `bash ~/Boat_Display/boat-display/kiosk/check.sh` and fix anything it
+marks PROBLEM.
 
 **Stop it for now** (it comes back at the next reboot). Stop `lwrespawn`
 first, or it reopens Chromium:
@@ -332,17 +335,18 @@ first, or it reopens Chromium:
 pkill -f lwrespawn; pkill -f chromium
 ```
 
-**Start it again without rebooting:**
+**Start it again without rebooting** (run the stop command first, so only one
+copy runs). From a terminal on the Pi's own desktop:
 
 ```bash
-nohup /usr/bin/lwrespawn ~/boat-display/kiosk/start-boat-display.sh >/dev/null 2>&1 &
+nohup /usr/bin/lwrespawn ~/Boat_Display/boat-display/kiosk/start-boat-display.sh >/dev/null 2>&1 &
 ```
 
-Over SSH, put `WAYLAND_DISPLAY=wayland-0 ` at the start of that line so the
-window opens on the Pi's screen:
+Over SSH, add the screen settings at the start so the window opens on the Pi's
+screen:
 
 ```bash
-WAYLAND_DISPLAY=wayland-0 nohup /usr/bin/lwrespawn ~/boat-display/kiosk/start-boat-display.sh >/dev/null 2>&1 &
+WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/user/$(id -u) nohup /usr/bin/lwrespawn ~/Boat_Display/boat-display/kiosk/start-boat-display.sh >/dev/null 2>&1 &
 ```
 
 **Turn off auto start completely** (comments out the line in the autostart
