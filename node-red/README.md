@@ -303,6 +303,15 @@ should arrive every second.
 3. Place the boat level and select **Level boat**.
 4. Use **Reset** to clear both calibrations.
 
+**Level boat** and **Tare boom** are also in the boat display's settings
+sheet (tap twice, like Set North). The screen sends `{"cmd":"level_boat"}` or
+`{"cmd":"tare_boom"}` over `/ws/boat`; `Screen calibration` passes it to
+`True boom angle` as the same `level_boat` / `tare_boom` topic the dashboard
+buttons use. `True boom angle` answers the screen on its second output with
+`{"type":"ack","cmd":...,"ok":true|false,"reason":...}`. Both are refused while
+a session (race or countdown) is running, and need live sensor data (hull for
+Level, hull and boom for Tare).
+
 The boom angle is only reported as live when a recent boom sample can be
 paired with the boat sample. The dashboard retains the last valid boom angle
 for display when the boom sensor goes offline.

@@ -204,7 +204,11 @@ body.nolink #app { opacity: 0.45; }
 .sheet-btn { width: 100%; }
 .sheet-info { font-size: 0.9rem; color: var(--muted); word-break: break-all; }
 .sheet-btn.armed { background: var(--warn); border-color: var(--warn); color: var(--btn-text); }
-#northInfo { word-break: normal; }
+.sheet-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.sheet-row .sheet-btn { padding-left: 0.4rem; padding-right: 0.4rem; }
+#northInfo, .sheet-msg { word-break: normal; }
+.sheet-msg.ok { color: var(--go); }
+.sheet-msg.bad { color: var(--stop); }
 .sheet-close { background: var(--accent); border-color: var(--accent); color: var(--btn-text); }
 .identity-sheet {
   position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,0.72);
