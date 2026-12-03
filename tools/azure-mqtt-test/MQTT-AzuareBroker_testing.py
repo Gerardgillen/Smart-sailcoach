@@ -8,7 +8,7 @@ variables before running it:
     $env:MQTT_USERNAME = "..."
     $env:MQTT_PASSWORD = "..."
 
-TLS is disabled by default because the supplied endpoint uses port 1880.
+TLS is disabled by default because the broker listens on plain port 1883.
 Enable it only when the broker is configured for TLS:
     $env:MQTT_TLS = "true"
     $env:MQTT_PORT = "8883"
@@ -30,7 +30,7 @@ import paho.mqtt.client as mqtt
 BROKER_HOST = os.getenv(
     "MQTT_HOST", "gerard-mqtt-11377.northeurope.azurecontainer.io"
 )
-BROKER_PORT = int(os.getenv("MQTT_PORT", "1880"))
+BROKER_PORT = int(os.getenv("MQTT_PORT", "1883"))
 MQTT_TOPIC = os.getenv("MQTT_TOPIC", "smartboat/telemetry").strip("/")
 CLIENT_ID = os.getenv("MQTT_CLIENT_ID", f"smartboat-python-{uuid.uuid4().hex[:8]}")
 KEEPALIVE_SECONDS = int(os.getenv("MQTT_KEEPALIVE", "60"))
