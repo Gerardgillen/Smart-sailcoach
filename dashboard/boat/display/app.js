@@ -13,6 +13,7 @@
    }
    Message to Node-RED when a button is pressed:
      { "cmd": "start" | "stop", "source": "screen" }  (START/STOP is both the race and the session)
+     { "cmd": "level_boat" | "tare_boom" | "vane_set_north", "source": "screen" }  (settings sheet)
    ===================================================================== */
 (function () {
   "use strict";
@@ -54,7 +55,8 @@
     wsInfo: $("wsInfo"), lastInfo: $("lastInfo"),
     btnSailor: $("btnSailor"), sailorName: $("sailorName"), sailorSheet: $("sailorSheet"),
     sailorList: $("sailorList"), sailorInfo: $("sailorInfo"), btnSailorCancel: $("btnSailorCancel"),
-    btnNorth: $("btnNorth"), northInfo: $("northInfo")
+    btnNorth: $("btnNorth"), northInfo: $("northInfo"),
+    btnLevel: $("btnLevel"), btnTare: $("btnTare"), calInfo: $("calInfo")
   };
 
   el.boatName.textContent = CFG.boatName;
@@ -195,6 +197,8 @@
     }
 
     el.btnStart.disabled = active || !sailor;
+    // Calibration would move the zero halfway through the recorded session
+    setCalDisabled(active);
     el.btnStop.disabled = !(r.state === "racing" || r.state === "countdown");
 
     // Status pills
@@ -389,7 +393,70 @@
       el.northInfo.textContent = "No reply from the gateway. Check it is online and try again.";
     }, 5000);
   });
+  /* ---------------- Level boat / Tare boom (IMU calibration) ----------------
+     The same as the Level boat / Tare boom buttons on the Pi's Node-RED
+     dashboard. Two taps, like Set North. Node-RED ("Screen calibration" ->
+     "True boom angle") answers with an ack. Not allowed during a race. */
+  var CAL = {
+    level_boat: { btn: el.btnLevel, label: "Level boat", armedLabel: "Tap again to level",
+                  done: "Boat levelled: heel and pitch are now 0°." },
+    tare_boom:  { btn: el.btnTare, label: "Tare boom", armedLabel: "Tap again to tare",
+                  done: "Boom tared: centreline is now 0°." }
+  };
+  var calArmed = null, calArmedCmd = null, calWait = null, calRaceOn = false;
+  function calMsg(text, cls) {
+    el.calInfo.textContent = text;
+    el.calInfo.classList.toggle("ok", cls === "ok");
+    el.calInfo.classList.toggle("bad", cls === "bad");
+  }
+  function calReset() {
+    clearTimeout(calArmed); calArmed = null; calArmedCmd = null;
+    Object.keys(CAL).forEach(function (k) {
+      CAL[k].btn.textContent = CAL[k].label;
+      CAL[k].btn.classList.remove("armed");
+    });
+  }
+  function setCalDisabled(on) {
+    if (on === calRaceOn) return;
+    calRaceOn = on;
+    calReset();
+    Object.keys(CAL).forEach(function (k) { CAL[k].btn.disabled = on; });
+    if (on) calMsg("Not during a race. Stop the session to calibrate.");
+    else calMsg("Boat sitting level, or boom on the centreline, then tap twice.");
+  }
+  Object.keys(CAL).forEach(function (cmd) {
+    var c = CAL[cmd];
+    c.btn.addEventListener("click", function () {
+      if (c.btn.disabled) return;
+      if (calArmedCmd !== cmd) {
+        calReset();
+        calArmedCmd = cmd;
+        c.btn.textContent = c.armedLabel;
+        c.btn.classList.add("armed");
+        calArmed = setTimeout(calReset, 4000);
+        return;
+      }
+      calReset();
+      if (!CFG.demo && !(ws && ws.readyState === 1)) {
+        calMsg("Not sent: no connection to Node-RED.", "bad");
+        return;
+      }
+      send({ cmd: cmd });
+      calMsg("Sent. Waiting for Node-RED...");
+      clearTimeout(calWait);
+      calWait = setTimeout(function () {
+        calMsg("No reply from Node-RED. Check it is running and try again.", "bad");
+      }, 5000);
+    });
+  });
+  function onCalAck(a) {
+    clearTimeout(calWait);
+    if (a.ok) calMsg(CAL[a.cmd].done, "ok");
+    else calMsg("Not done: " + (a.reason || "Node-RED error") + ".", "bad");
+  }
+
   function onAck(a) {
+    if (CAL[a.cmd]) { onCalAck(a); return; }
     if (a.cmd !== "vane_set_north") return;
     clearTimeout(northWait);
     el.northInfo.textContent = a.ok
@@ -410,6 +477,11 @@
         return;
       }
       if (c.cmd === "set_sailor") { demo.sailor = { user_id: c.user_id, name: c.name }; demo.tick(); return; }
+      if (c.cmd === "level_boat" || c.cmd === "tare_boom") {
+        var raceOn = demo.race.state === "racing" || demo.race.state === "countdown";
+        setTimeout(function () { onAck({ type: "ack", cmd: c.cmd, ok: !raceOn, reason: raceOn ? "a race is on" : null }); }, 300);
+        return;
+      }
       if (c.cmd === "vane_set_north") {
         setTimeout(function () { onAck({ type: "ack", cmd: "vane_set_north", ok: true, north_raw: 0 }); }, 300);
         return;
