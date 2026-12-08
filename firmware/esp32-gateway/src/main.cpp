@@ -50,7 +50,7 @@ struct WifiCredential {
 const WifiCredential WIFI_NETWORKS[] = {
   {HOTSPOT_SSID, HOTSPOT_PASSWORD},
   {TEST_WIFI_SSID, TEST_WIFI_PASSWORD},
-  //{PROD_WIFI_SSID, PROD_WIFI_PASSWORD},
+  {PROD_WIFI_SSID, PROD_WIFI_PASSWORD},
   
 };
 const size_t WIFI_NETWORK_COUNT =
@@ -99,7 +99,7 @@ TinyGPSPlus gps;
 HardwareSerial gpsSerial(2);
 
 // ── MQTT ─────────────────────────────────────────────────────────
-const char *MQTT_HOST = "10.59.112.87";  // Raspberry Pi
+const char *MQTT_HOST = "r00270461pi.local";  // Raspberry Pi
 const int   MQTT_PORT = 1883;
 const char *MQTT_USER = "";
 const char *MQTT_PASSWORD = "";
